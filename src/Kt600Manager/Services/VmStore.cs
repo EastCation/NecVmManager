@@ -73,6 +73,22 @@ public static class VmStore
             {
                 vm.Hdd2Format = "qcow2";
             }
+            vm.RtcBase = (vm.RtcBase ?? "").Trim().ToLowerInvariant();
+            if (vm.RtcBase is not ("utc" or "localtime" or "custom"))
+            {
+                vm.RtcBase = "localtime";
+            }
+            vm.RtcDateTime ??= "";
+            vm.RtcClock = (vm.RtcClock ?? "").Trim().ToLowerInvariant();
+            if (vm.RtcClock is not ("host" or "rt" or "vm"))
+            {
+                vm.RtcClock = "host";
+            }
+            vm.RtcDriftfix = (vm.RtcDriftfix ?? "").Trim().ToLowerInvariant();
+            if (vm.RtcDriftfix is not ("slew" or "none"))
+            {
+                vm.RtcDriftfix = "slew";
+            }
             return vm;
         }
         catch

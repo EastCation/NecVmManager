@@ -65,6 +65,18 @@ public sealed class Kt600Vm
     /// <summary>sata2.0 ~ sata2.3 四个 SATA 端口</summary>
     public List<SataDiskConfig> SataDisks { get; set; } = CreateEmptySata();
 
+    /// <summary>utc / localtime / custom（指定日期时间）</summary>
+    public string RtcBase { get; set; } = "localtime";
+
+    /// <summary>RtcBase 为 custom 时使用的日期时间（yyyy-MM-ddTHH:mm:ss）</summary>
+    public string RtcDateTime { get; set; } = "";
+
+    /// <summary>host / rt / vm</summary>
+    public string RtcClock { get; set; } = "host";
+
+    /// <summary>slew / none</summary>
+    public string RtcDriftfix { get; set; } = "slew";
+
     /// <summary>c = 硬盘优先，dc = 光驱优先</summary>
     public string BootOrder { get; set; } = "c";
 

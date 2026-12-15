@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using Kt600Manager.Models;
 
 namespace Kt600Manager.Services;
@@ -35,7 +37,7 @@ public static class QemuLauncher
         static string Quote(string value) => "\"" + (value ?? "").Replace("\"", "'") + "\"";
 
         // QEMU 的 argv 按 ANSI 代码页解析，非 ASCII 路径需要通过 ASCII 别名传入
-        var alias = QemuAlias.Prepare(vm.Folder);
+        var alias = QemuAlias.Prepare(vm.Folder, cleanMedia: true);
 
         var mc97 = vm.Mc97Enabled ? "" : ",mc97=off";
         Add($"-M kt600{mc97}");
@@ -54,7 +56,11 @@ public static class QemuLauncher
         Add($"-bios {Quote(Path.GetFileName(AppPaths.BiosPath(vm.Bios)))}");
         Add($"-m {Math.Clamp(vm.MemoryMb, 32, 8192)}");
         Add($"-L {Quote("pc-bios")}");
-        Add("-rtc base=localtime");
+        if (!TryBuildRtcArgument(vm, out var rtcArg, out var rtcError))
+        {
+            throw new InvalidOperationException(rtcError);
+        }
+        Add($"-rtc {rtcArg}");
 
         if (string.Equals(vm.Vga, "voodoo3", StringComparison.OrdinalIgnoreCase))
         {
@@ -95,12 +101,11 @@ public static class QemuLauncher
             Add("-device ide-hd,drive=hdb,bus=ide.2");
         }
 
-        // 光驱：IDE #1（主 IDE 通道从盘），不指定 format 以支持 ISO 与 CUE/MDS 音频 CD 自动识别
-        if (!string.IsNullOrWhiteSpace(vm.Cdrom))
-        {
-            Add($"-drive if=none,id=cd0,media=cdrom,file={Quote(alias.Map(vm.Cdrom))}");
-            Add("-device ide-cd,drive=cd0,bus=ide.1");
-        }
+        // 光驱：IDE #1（主 IDE 通道从盘），不指定 format 以支持 ISO 与 CUE/MDS 音频 CD 自动识别。
+        // 即使未配置光盘映像也挂载空光驱，便于运行中通过 HMP change/eject 实时切换光盘。
+        var cdFile = string.IsNullOrWhiteSpace(vm.Cdrom) ? "" : $",file={Quote(alias.Map(vm.Cdrom))}";
+        Add($"-drive if=none,id=cd0,media=cdrom{cdFile}");
+        Add("-device ide-cd,drive=cd0,bus=ide.1");
 
         Add($"-boot order={(string.Equals(vm.BootOrder, "dc", StringComparison.OrdinalIgnoreCase) ? "dc" : "c")}");
 
@@ -171,6 +176,87 @@ public static class QemuLauncher
             sb.Append(extra).Append(' ');
         }
         return sb.ToString().TrimEnd();
+    }
+
+    private static readonly string[] RtcDateFormats =
+    {
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-ddTHH:mm:ss",
+        "yyyy/MM/dd HH:mm:ss",
+        "yyyy-MM-dd HH:mm",
+        "yyyy-MM-ddTHH:mm",
+        "yyyy/MM/dd HH:mm",
+        "yyyy-MM-dd",
+        "yyyy/MM/dd",
+    };
+
+    /// <summary>
+    /// 校验并规范化 RTC 基准日期时间，输出 QEMU 所需的 yyyy-MM-ddTHH:mm:ss 格式。
+    /// </summary>
+    public static bool TryNormalizeRtcDateTime(string? text, out string normalized, out string error)
+    {
+        normalized = "";
+        error = "";
+        var value = (text ?? "").Trim();
+        if (string.IsNullOrEmpty(value))
+        {
+            error = "使用“指定日期时间”时需要填写日期时间，例如 2001-10-25 12:00:00。";
+            return false;
+        }
+        if (!DateTime.TryParseExact(value, RtcDateFormats, CultureInfo.InvariantCulture,
+                DateTimeStyles.AllowWhiteSpaces, out var dt))
+        {
+            error = "日期时间格式无效，请使用 yyyy-MM-dd HH:mm:ss（例如 2001-10-25 12:00:00）。";
+            return false;
+        }
+        if (dt.Year < 1970 || dt.Year > 2099)
+        {
+            error = "日期时间的年份必须在 1970 到 2099 之间。";
+            return false;
+        }
+        normalized = dt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    public static bool TryBuildRtcArgument(Kt600Vm vm, out string argument, out string error)
+    {
+        argument = "";
+        error = "";
+
+        var rtcBase = (vm.RtcBase ?? "localtime").Trim().ToLowerInvariant();
+        string baseValue;
+        switch (rtcBase)
+        {
+            case "utc":
+                baseValue = "utc";
+                break;
+            case "custom":
+                if (!TryNormalizeRtcDateTime(vm.RtcDateTime, out var normalized, out error))
+                {
+                    return false;
+                }
+                baseValue = normalized;
+                break;
+            case "localtime":
+            default:
+                baseValue = "localtime";
+                break;
+        }
+
+        var clock = (vm.RtcClock ?? "host").Trim().ToLowerInvariant();
+        if (clock is not ("host" or "rt" or "vm"))
+        {
+            clock = "host";
+        }
+
+        var driftfix = (vm.RtcDriftfix ?? "slew").Trim().ToLowerInvariant();
+        if (driftfix is not ("slew" or "none"))
+        {
+            driftfix = "slew";
+        }
+
+        argument = $"base={baseValue},clock={clock},driftfix={driftfix}";
+        return true;
     }
 
     private static string AsciiDisplayName(string? name)
@@ -405,12 +491,12 @@ public static class QemuLauncher
             // 读取并丢弃初始欢迎信息和提示符
             ReadUntilPrompt(stream, 1500);
 
-            var payload = Encoding.ASCII.GetBytes(command + "\n");
+            var payload = Encoding.UTF8.GetBytes(command + "\n");
             stream.Write(payload, 0, payload.Length);
             stream.Flush();
 
             var text = ReadUntilPrompt(stream, timeoutMs);
-            response = CleanResponse(text);
+            response = CleanResponse(text, command);
             return true;
         }
         catch
@@ -447,10 +533,86 @@ public static class QemuLauncher
         return sb.ToString();
     }
 
-    private static string CleanResponse(string text)
+    private static string CleanResponse(string text, string command)
     {
-        var value = text.Replace("(qemu)", "").Replace("\r", "").Trim();
-        return value.Trim();
+        // 去掉 readline 回显中的 ANSI 控制序列与提示符
+        var value = Regex.Replace(text, "\u001b\\[[0-9;?]*[A-Za-z]", "");
+        value = value.Replace("(qemu)", "").Replace("\r\n", "\n").Replace('\r', '\n');
+        var lines = value.Split('\n');
+        var cmd = (command ?? "").Trim();
+        var result = new List<string>();
+        foreach (var line in lines)
+        {
+            if (!string.IsNullOrEmpty(cmd) && line.Contains(cmd, StringComparison.Ordinal))
+            {
+                // 命令回显（逐字符重绘后连成一行），不属于实际输出
+                continue;
+            }
+            result.Add(line);
+        }
+        return string.Join("\n", result).Trim();
+    }
+
+    /// <summary>
+    /// 运行中切换光驱 cd0 的介质（HMP: change cd0 -f "path"）。
+    /// 传入空路径等同于弹出光盘。
+    /// </summary>
+    public static bool ChangeCdrom(RunningVm running, string? imagePath, out string error)
+    {
+        error = "";
+        if (string.IsNullOrWhiteSpace(imagePath))
+        {
+            return EjectCdrom(running, out error);
+        }
+
+        var full = Path.GetFullPath(imagePath.Trim().Trim('"'));
+        if (!File.Exists(full))
+        {
+            error = "光盘映像不存在：" + full;
+            return false;
+        }
+
+        string mapped;
+        try
+        {
+            // 使用 ASCII 别名路径，HMP 命令中统一使用正斜杠避免转义问题
+            mapped = QemuAlias.Prepare(running.Vm.Folder).Map(full).Replace('\\', '/');
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+
+        var safePath = mapped.Replace("\"", "");
+        var command = $"change cd0 -f \"{safePath}\"";
+        if (!SendMonitorCommand(running.MonitorPort, command, out var response))
+        {
+            error = "无法连接 QEMU 监控口 127.0.0.1:" + running.MonitorPort + "。";
+            return false;
+        }
+        if (response.Contains("Error", StringComparison.OrdinalIgnoreCase))
+        {
+            error = response;
+            return false;
+        }
+        return true;
+    }
+
+    public static bool EjectCdrom(RunningVm running, out string error)
+    {
+        error = "";
+        if (!SendMonitorCommand(running.MonitorPort, "eject cd0", out var response))
+        {
+            error = "无法连接 QEMU 监控口 127.0.0.1:" + running.MonitorPort + "。";
+            return false;
+        }
+        if (response.Contains("Error", StringComparison.OrdinalIgnoreCase))
+        {
+            error = response;
+            return false;
+        }
+        return true;
     }
 
     public static bool RequestStop(RunningVm running, int gracefulWaitMs = 4000)

@@ -96,6 +96,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
@@ -119,26 +120,31 @@
                         <Border Grid.Row="1" Background="{StaticResource SoftPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="0.85*"/>
                                     <ColumnDefinition Width="1.15*"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="0.9*"/>
+                                    <ColumnDefinition Width="1.15*"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
+                                <StackPanel Grid.Column="0" Margin="0,0,8,0">
                                     <TextBlock Text="内存" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
                                     <TextBlock x:Name="SummaryMemory" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0"/>
                                 </StackPanel>
-                                <StackPanel Grid.Column="1">
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
                                     <TextBlock Text="处理器与加速" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
                                     <TextBlock x:Name="SummaryCpu" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                                <StackPanel Grid.Column="2">
+                                <StackPanel Grid.Column="2" Margin="0,0,8,0">
                                     <TextBlock Text="固件与启动" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
                                     <TextBlock x:Name="SummaryBios" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                                <StackPanel Grid.Column="3">
+                                <StackPanel Grid.Column="3" Margin="0,0,8,0">
                                     <TextBlock Text="显卡与显示" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
                                     <TextBlock x:Name="SummaryVga" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="日期与时间" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
+                                    <TextBlock x:Name="SummaryRtc" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -163,8 +169,32 @@
                             </Grid>
                         </Border>
 
+                        <!-- 光驱切换 -->
+                        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                    <TextBlock Text="光驱（IDE #1 · cd0）" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                    <TextBlock x:Name="CdStateText" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="220,0,0,0"/>
+                                </Grid>
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="CdChangeButton" Content="切换光盘…" Style="{StaticResource SmallButton}" Margin="0,0,8,0" Click="CdChange_Click" ToolTip="选择 ISO / CUE / MDS 等光盘映像；运行中实时切换，未运行时保存到配置"/>
+                                    <Button Grid.Column="1" x:Name="CdEjectButton" Content="弹出光盘" Style="{StaticResource SmallButton}" Margin="0,0,12,0" Click="CdEject_Click" ToolTip="运行中弹出光盘；未运行时清空配置中的光盘映像"/>
+                                    <TextBlock Grid.Column="2" x:Name="CdPathText" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
                         <!-- 驱动器 -->
-                        <Grid Grid.Row="3">
+                        <Grid Grid.Row="4">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
@@ -194,7 +224,7 @@
                         </Grid>
 
                         <!-- 操作按钮 -->
-                        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,14,0,0">
+                        <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,14,0,0">
                             <Button x:Name="StartButton" Content="▶ 启动" Style="{StaticResource PrimaryButton}" Width="110" Click="Start_Click"/>
                             <Button x:Name="StopButton" Content="■ 停止" Style="{StaticResource DangerOutlineButton}" Width="100" Margin="10,0,0,0" Click="Stop_Click"/>
                             <Button Content="编辑配置" Margin="10,0,0,0" Click="Edit_Click"/>

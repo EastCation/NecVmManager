@@ -38,6 +38,9 @@ public partial class EditVmWindow : Window
         VgaBox.ItemsSource = ToOptions(QemuOptions.VgaOptions);
         DisplayBox.ItemsSource = ToOptions(QemuOptions.DisplayOptions);
         AudioBox.ItemsSource = ToOptions(QemuOptions.AudioOptions);
+        RtcBaseBox.ItemsSource = ToOptions(QemuOptions.RtcBaseOptions);
+        RtcClockBox.ItemsSource = ToOptions(QemuOptions.RtcClockOptions);
+        RtcDriftfixBox.ItemsSource = ToOptions(QemuOptions.RtcDriftfixOptions);
         Hdd1FormatBox.ItemsSource = ToOptions(QemuOptions.DiskFormatOptions);
         Hdd2FormatBox.ItemsSource = ToOptions(QemuOptions.DiskFormatOptions);
         var sataFormatBoxes = new[] { Sata1FormatBox, Sata2FormatBox, Sata3FormatBox, Sata4FormatBox };
@@ -60,6 +63,10 @@ public partial class EditVmWindow : Window
         VgaBox.SelectedValue = vm.Vga;
         DisplayBox.SelectedValue = vm.DisplayBackend;
         AudioBox.SelectedValue = vm.AudioBackend;
+        RtcBaseBox.SelectedValue = string.IsNullOrWhiteSpace(vm.RtcBase) ? "localtime" : vm.RtcBase;
+        RtcClockBox.SelectedValue = string.IsNullOrWhiteSpace(vm.RtcClock) ? "host" : vm.RtcClock;
+        RtcDriftfixBox.SelectedValue = string.IsNullOrWhiteSpace(vm.RtcDriftfix) ? "slew" : vm.RtcDriftfix;
+        RtcDateTimeBox.Text = (vm.RtcDateTime ?? "").Replace('T', ' ');
         FullscreenBox.IsChecked = vm.Fullscreen;
         NetworkBox.IsChecked = vm.NetworkEnabled;
         Mc97Box.IsChecked = vm.Mc97Enabled;
@@ -102,6 +109,10 @@ public partial class EditVmWindow : Window
         if (VgaBox.SelectedItem == null) VgaBox.SelectedIndex = 0;
         if (DisplayBox.SelectedItem == null) DisplayBox.SelectedIndex = 0;
         if (AudioBox.SelectedItem == null) AudioBox.SelectedIndex = 0;
+        if (RtcBaseBox.SelectedItem == null) RtcBaseBox.SelectedIndex = 0;
+        if (RtcClockBox.SelectedItem == null) RtcClockBox.SelectedIndex = 0;
+        if (RtcDriftfixBox.SelectedItem == null) RtcDriftfixBox.SelectedIndex = 0;
+        UpdateRtcInputState();
         if (Hdd1FormatBox.SelectedItem == null) Hdd1FormatBox.SelectedIndex = 0;
         if (Hdd2FormatBox.SelectedItem == null) Hdd2FormatBox.SelectedIndex = 0;
         foreach (var box in sataFormatBoxes)
@@ -209,6 +220,24 @@ public partial class EditVmWindow : Window
 
     private void ClearSiiRom_Click(object sender, RoutedEventArgs e) => Sii3114RomBox.Text = "";
 
+    private void RtcBase_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateRtcInputState();
+
+    private void UpdateRtcInputState()
+    {
+        if (RtcBaseBox == null || RtcDateTimeBox == null || RtcNowButton == null)
+        {
+            return;
+        }
+        var custom = string.Equals(RtcBaseBox.SelectedValue as string, "custom", StringComparison.OrdinalIgnoreCase);
+        RtcDateTimeBox.IsEnabled = custom;
+        RtcNowButton.IsEnabled = custom;
+    }
+
+    private void RtcNow_Click(object sender, RoutedEventArgs e)
+    {
+        RtcDateTimeBox.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+    }
+
     private void NewSata1_Click(object sender, RoutedEventArgs e) => NewHdd(Sata1Box, Sata1FormatBox);
     private void NewSata2_Click(object sender, RoutedEventArgs e) => NewHdd(Sata2Box, Sata2FormatBox);
     private void NewSata3_Click(object sender, RoutedEventArgs e) => NewHdd(Sata3Box, Sata3FormatBox);
@@ -250,6 +279,27 @@ public partial class EditVmWindow : Window
             return;
         }
 
+        var rtcBase = RtcBaseBox.SelectedValue as string ?? "localtime";
+        var rtcClock = RtcClockBox.SelectedValue as string ?? "host";
+        var rtcDriftfix = RtcDriftfixBox.SelectedValue as string ?? "slew";
+        var rtcText = (RtcDateTimeBox.Text ?? "").Trim();
+        var rtcDateTime = (_vm.RtcDateTime ?? "").Trim();
+        if (rtcBase == "custom")
+        {
+            if (!QemuLauncher.TryNormalizeRtcDateTime(rtcText, out var normalizedRtc, out var rtcError))
+            {
+                MessageBox.Show(this, rtcError, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                RtcDateTimeBox.Focus();
+                return;
+            }
+            rtcDateTime = normalizedRtc;
+        }
+        else if (!string.IsNullOrEmpty(rtcText) &&
+                 QemuLauncher.TryNormalizeRtcDateTime(rtcText, out var keptRtc, out _))
+        {
+            rtcDateTime = keptRtc;
+        }
+
         _vm.Name = name;
         _vm.MemoryMb = memory;
         _vm.Accelerator = AccelBox.SelectedValue as string ?? "tcg";
@@ -262,6 +312,10 @@ public partial class EditVmWindow : Window
         _vm.Fullscreen = FullscreenBox.IsChecked == true;
         _vm.NetworkEnabled = NetworkBox.IsChecked == true;
         _vm.Mc97Enabled = Mc97Box.IsChecked == true;
+        _vm.RtcBase = rtcBase;
+        _vm.RtcDateTime = rtcDateTime;
+        _vm.RtcClock = rtcClock;
+        _vm.RtcDriftfix = rtcDriftfix;
 
         _vm.Hdd1 = (Hdd1Box.Text ?? "").Trim().Trim('"');
         _vm.Hdd1Format = Hdd1FormatBox.SelectedValue as string ?? "qcow2";

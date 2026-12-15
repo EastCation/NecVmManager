@@ -43,7 +43,8 @@ NP21W 未在 `Runtime` 中找到 `bios.rom` 时会使用内置 BIOS；如需自�
 基于 MoeRain C-KT600L（QEMU `-M kt600`）的硬件配置：
 
 - 基本硬件：内存、CPU、TCG / WHPX 加速、传统 BIOS（`bios.bin`，适用于 Windows 2000/XP）或 32 位 UEFI（`OVMF-IA32.fd`）、标准 VGA 或 3dfx Voodoo3（`3k12sd.rom`）、SDL / GTK 显示、全屏、SDL / DirectSound / 无声、RTL8139 用户模式网卡、VT8237 MC'97 开关。
-- 存储：主硬盘（IDE #0）、第二硬盘（IDE #2）、光驱（IDE #1，支持 ISO / CUE / MDS 等自动识别）；通过 `Runtime\qemu-img.exe` 创建 qcow2 / VPC(VHD) / raw 映像。
+- 存储：主硬盘（IDE #0）、第二硬盘（IDE #2）、光驱（IDE #1，支持 ISO / CUE / MDS 等自动识别）；通过 `Runtime\qemu-img.exe` 创建 qcow2 / VPC(VHD) / raw 映像。光驱始终以 `id=cd0` 挂载到 IDE #1，主界面支持运行中通过 HMP `change cd0 -f "..."` / `eject cd0` 实时切换与弹出光盘；未运行时修改会保存到 `vm.json`。
+- 日期与时间（RTC）：`-rtc base=utc|localtime|<yyyy-MM-ddTHH:mm:ss>,clock=host|rt|vm,driftfix=slew|none`，支持使用宿主本地时间 / UTC，或指定客户机启动时的固定日期时间（例如 `2001-10-25 12:00:00`），并可选择时钟源与漂移修正。
 - ACPI 电池：`-device battery,charge=N,charging=on|off`，运行时可通过本机 HMP 监控口实时执行 `change battery on|off|0-100`，主界面会显示最新电量与充电状态。
 - Hayes 调制解调器：`-device hayes-modem,attach=COM1~COM4`（内置 PPP / Slirp）。
 - Roland MPU-401 MIDI 接口：`-device mpu401,output=N`（ISA 0x330 / IRQ5，输出到宿主 WinMM MIDI 设备，默认编号 0）。

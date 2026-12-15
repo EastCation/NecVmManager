@@ -47,6 +47,26 @@ public static class QemuOptions
         ("dc", "光驱优先 (dc)，安装系统时使用"),
     };
 
+    public static IReadOnlyList<(string Value, string Label)> RtcBaseOptions { get; } = new List<(string, string)>
+    {
+        ("localtime", "本地时间（跟随宿主，Windows 推荐）"),
+        ("utc", "UTC 时间（跟随宿主）"),
+        ("custom", "指定日期时间（base=<日期时间>）"),
+    };
+
+    public static IReadOnlyList<(string Value, string Label)> RtcClockOptions { get; } = new List<(string, string)>
+    {
+        ("host", "宿主系统时间 (host)"),
+        ("rt", "宿主单调时钟 (rt)"),
+        ("vm", "虚拟时钟 (vm)"),
+    };
+
+    public static IReadOnlyList<(string Value, string Label)> RtcDriftfixOptions { get; } = new List<(string, string)>
+    {
+        ("slew", "平滑追回漂移 (slew，推荐)"),
+        ("none", "不修正 (none)"),
+    };
+
     public static IReadOnlyList<string> ModemPorts { get; } = new List<string> { "COM1", "COM2", "COM3", "COM4" };
 
     public static IReadOnlyList<(string Value, string Label)> DiskFormatOptions { get; } = new List<(string, string)>

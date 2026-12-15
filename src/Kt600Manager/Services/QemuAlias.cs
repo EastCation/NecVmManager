@@ -63,25 +63,19 @@ public static class QemuAlias
 
             // 文件本身在虚拟机目录之外，或文件名包含非 ASCII 字符：
             // 在别名目录中创建同卷硬链接（优先）或符号链接。
-            var index = _fileIndex++;
+            // 运行时切换光盘等场景下，旧链接可能仍被 QEMU 占用，因此不覆盖已有链接，而是选择一个新的序号。
             var ext = Path.GetExtension(full);
             if (!IsAscii(ext) || ext.Length > 12 || ext.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
                 ext = ".img";
             }
-            var link = Path.Combine(RootDir, $"media{index}{ext}");
-            if (File.Exists(link))
+            string link;
+            do
             {
-                // 可能是上一次启动留下的旧链接，先删除再重新链接到当前映像
-                try
-                {
-                    File.Delete(link);
-                }
-                catch
-                {
-                    return link;
-                }
-            }
+                var index = _fileIndex++;
+                link = Path.Combine(RootDir, $"media{index}{ext}");
+            } while (File.Exists(link));
+
             if (!CreateLink(link, full, hardLink: true) && !CreateLink(link, full, hardLink: false))
             {
                 throw new InvalidOperationException(
@@ -92,7 +86,7 @@ public static class QemuAlias
         }
     }
 
-    public static AliasContext Prepare(string vmFolder)
+    public static AliasContext Prepare(string vmFolder, bool cleanMedia = false)
     {
         var fullFolder = Path.GetFullPath(vmFolder);
         Directory.CreateDirectory(fullFolder);
@@ -104,7 +98,34 @@ public static class QemuAlias
         Directory.CreateDirectory(root);
         EnsureJunction(vmDir, fullFolder);
 
+        if (cleanMedia)
+        {
+            CleanMediaLinks(root);
+        }
+
         return new AliasContext { RootDir = root, VmDir = vmDir, RealVmFolder = fullFolder };
+    }
+
+    private static void CleanMediaLinks(string root)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(root, "media*"))
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch
+                {
+                    // 残留链接在运行时会被跳过，不影响新链接创建
+                }
+            }
+        }
+        catch
+        {
+            // 忽略清理失败
+        }
     }
 
     private static void EnsureJunction(string link, string target)

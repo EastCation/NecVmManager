@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
 using Kt600Manager.Models;
 using Kt600Manager.Services;
 
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, RunningVm> _running = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _stopping = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _batteryRuntimeText = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _cdRuntimePath = new(StringComparer.OrdinalIgnoreCase);
     private bool _loaded;
 
     public MainWindow()
@@ -58,6 +60,16 @@ public partial class MainWindow : Window
 
     private string KeyOf(Kt600Vm vm) => Path.GetFullPath(vm.Folder);
 
+    private static string ShortRtcDateTime(string? value)
+    {
+        var text = (value ?? "").Replace('T', ' ').Trim();
+        if (text.Length >= 16)
+        {
+            return text[..16];
+        }
+        return text;
+    }
+
     private void RefreshList(string? selectFolder = null)
     {
         var current = selectFolder;
@@ -71,6 +83,7 @@ public partial class MainWindow : Window
             if (_running[key].Process.HasExited)
             {
                 _running.Remove(key);
+                _cdRuntimePath.Remove(key);
             }
         }
 
@@ -134,6 +147,26 @@ public partial class MainWindow : Window
         var displayLabel = string.Equals(vm.DisplayBackend, "gtk", StringComparison.OrdinalIgnoreCase) ? "GTK" : "SDL";
         SummaryVga.Text = $"{vgaLabel} · {displayLabel}";
 
+        var rtcBase = (vm.RtcBase ?? "localtime").ToLowerInvariant();
+        var rtcBaseLabel = rtcBase switch
+        {
+            "utc" => "UTC 时间",
+            "custom" => string.IsNullOrWhiteSpace(vm.RtcDateTime)
+                ? "指定时间"
+                : ShortRtcDateTime(vm.RtcDateTime),
+            _ => "本地时间",
+        };
+        var rtcClockLabel = (vm.RtcClock ?? "host").ToLowerInvariant() switch
+        {
+            "rt" => "单调时钟",
+            "vm" => "虚拟时钟",
+            _ => "宿主时钟",
+        };
+        SummaryRtc.Text = $"{rtcBaseLabel} · {rtcClockLabel}";
+        SummaryRtc.ToolTip = QemuLauncher.TryBuildRtcArgument(vm, out var rtcArg, out _)
+            ? "-rtc " + rtcArg
+            : "日期时间配置无效";
+
         // 电池
         if (!vm.BatteryEnabled)
         {
@@ -155,10 +188,20 @@ public partial class MainWindow : Window
         BatteryChargingBox.IsEnabled = running && vm.BatteryEnabled;
         BatteryApplyButton.IsEnabled = running && vm.BatteryEnabled;
 
+        // 光驱：运行中可通过 HMP change/eject 实时切换，未运行时修改保存到配置
+        var liveCd = _cdRuntimePath.TryGetValue(key, out var runtimeCd) ? runtimeCd : vm.Cdrom;
+        CdStateText.Text = running
+            ? "运行中 · 可实时切换 / 弹出"
+            : "未运行 · 修改将保存到启动配置";
+        CdPathText.Text = string.IsNullOrWhiteSpace(liveCd) ? "未插入光盘" : liveCd;
+        CdPathText.ToolTip = string.IsNullOrWhiteSpace(liveCd) ? null : liveCd;
+        CdChangeButton.IsEnabled = true;
+        CdEjectButton.IsEnabled = !string.IsNullOrWhiteSpace(liveCd);
+
         _driveRows.Clear();
         AddDiskRow("主硬盘 (IDE #0)", vm.Hdd1, vm.Hdd1Format, isCd: false);
         AddDiskRow("第二硬盘 (IDE #2)", vm.Hdd2, vm.Hdd2Format, isCd: false);
-        AddDiskRow("光驱 (IDE #1)", vm.Cdrom, "", isCd: true);
+        AddDiskRow("光驱 (IDE #1)", liveCd, "", isCd: true);
         if (vm.Sii3114Enabled || vm.AnySataDisk)
         {
             vm.EnsureSataSlots();
@@ -370,9 +413,11 @@ public partial class MainWindow : Window
         var startTime = DateTime.Now;
         _running[key] = running;
         _batteryRuntimeText.Remove(key);
+        _cdRuntimePath.Remove(key);
         _stopping.Remove(key);
 
-        running.Process.Exited += (_, _) => OnProcessExited(key, item, running, startTime);
+        // Process.Exited 在线程池线程触发，必须切回 UI 线程再更新界面
+        running.Process.Exited += (_, _) => Dispatcher.BeginInvoke(() => OnProcessExited(key, item, running, startTime));
         if (running.Process.HasExited)
         {
             // 进程可能在事件订阅前就已退出
@@ -397,6 +442,7 @@ public partial class MainWindow : Window
         _running.Remove(key);
         var intentional = _stopping.Remove(key);
         _batteryRuntimeText.Remove(key);
+        _cdRuntimePath.Remove(key);
 
         try
         {
@@ -469,6 +515,7 @@ public partial class MainWindow : Window
             _running.Remove(key);
             _stopping.Remove(key);
             _batteryRuntimeText.Remove(key);
+            _cdRuntimePath.Remove(key);
             try
             {
                 running.LogWriter?.Dispose();
@@ -531,6 +578,139 @@ public partial class MainWindow : Window
         _batteryRuntimeText[key] = liveText;
         UpdateDetail();
         SetStatus($"电池状态已更新为 {charge}% · {(charging ? "充电中" : "未充电")}。");
+    }
+
+    private void CdChange_Click(object sender, RoutedEventArgs e)
+    {
+        var item = SelectedItem;
+        if (item == null)
+        {
+            return;
+        }
+        var vm = item.Vm;
+        var key = KeyOf(vm);
+        var runningVm = _running.TryGetValue(key, out var candidate) && !candidate.Process.HasExited ? candidate : null;
+        var currentCd = _cdRuntimePath.TryGetValue(key, out var liveCd) ? liveCd : vm.Cdrom;
+
+        var dialog = new OpenFileDialog
+        {
+            Title = runningVm != null ? "切换运行中的光盘映像" : "选择光盘映像",
+            Filter = "光盘映像|*.iso;*.cue;*.mds;*.ccd;*.nrg;*.cdm;*.img|所有文件|*.*",
+            CheckFileExists = true
+        };
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(currentCd) && File.Exists(currentCd))
+            {
+                dialog.InitialDirectory = Path.GetDirectoryName(currentCd);
+            }
+            else if (Directory.Exists(vm.Folder))
+            {
+                dialog.InitialDirectory = vm.Folder;
+            }
+            else if (Directory.Exists(AppPaths.RuntimeDir))
+            {
+                dialog.InitialDirectory = AppPaths.RuntimeDir;
+            }
+        }
+        catch
+        {
+            // 初始目录设置失败不影响选择文件
+        }
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var fullPath = Path.GetFullPath(dialog.FileName);
+        if (runningVm != null)
+        {
+            bool ok;
+            string error;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                ok = QemuLauncher.ChangeCdrom(runningVm, fullPath, out error);
+            }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+            }
+            if (!ok)
+            {
+                MessageBox.Show(this, "切换光盘失败：\n\n" + error, AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            _cdRuntimePath[key] = fullPath;
+            UpdateDetail();
+            SetStatus($"已将运行中的光盘切换为：{fullPath}");
+        }
+        else
+        {
+            vm.Cdrom = fullPath;
+            try
+            {
+                VmStore.Save(vm);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "保存光驱配置失败：\n" + ex.Message, AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            RefreshList(vm.Folder);
+            SetStatus($"已设置光驱映像：{fullPath}（下次启动生效）");
+        }
+    }
+
+    private void CdEject_Click(object sender, RoutedEventArgs e)
+    {
+        var item = SelectedItem;
+        if (item == null)
+        {
+            return;
+        }
+        var vm = item.Vm;
+        var key = KeyOf(vm);
+        var runningVm = _running.TryGetValue(key, out var candidate) && !candidate.Process.HasExited ? candidate : null;
+
+        if (runningVm != null)
+        {
+            bool ok;
+            string error;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                ok = QemuLauncher.EjectCdrom(runningVm, out error);
+            }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+            }
+            if (!ok)
+            {
+                MessageBox.Show(this, "弹出光盘失败：\n\n" + error, AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            _cdRuntimePath[key] = "";
+            UpdateDetail();
+            SetStatus($"已弹出虚拟机“{vm.Name}”的光盘。");
+        }
+        else
+        {
+            vm.Cdrom = "";
+            try
+            {
+                VmStore.Save(vm);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "保存光驱配置失败：\n" + ex.Message, AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            RefreshList(vm.Folder);
+            SetStatus($"已弹出虚拟机“{vm.Name}”的光盘（已清空配置）。");
+        }
     }
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
