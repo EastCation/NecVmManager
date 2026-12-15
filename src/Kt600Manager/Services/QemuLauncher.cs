@@ -39,8 +39,20 @@ public static class QemuLauncher
         // QEMU 的 argv 按 ANSI 代码页解析，非 ASCII 路径需要通过 ASCII 别名传入
         var alias = QemuAlias.Prepare(vm.Folder, cleanMedia: true);
 
-        var mc97 = vm.Mc97Enabled ? "" : ",mc97=off";
-        Add($"-M kt600{mc97}");
+        var machine = new StringBuilder("kt600");
+        if (!vm.Mc97Enabled)
+        {
+            machine.Append(",mc97=off");
+        }
+        if (!vm.VtSataEnabled)
+        {
+            machine.Append(",sata=off");
+        }
+        if (!vm.UsbEnabled)
+        {
+            machine.Append(",usb=off");
+        }
+        Add($"-M {machine}");
         Add($"-name {Quote(AsciiDisplayName(vm.Name))}");
 
         var accel = string.Equals(vm.Accelerator, "whpx", StringComparison.OrdinalIgnoreCase) ? "whpx" : "tcg";
@@ -84,6 +96,24 @@ public static class QemuLauncher
             audio = "sdl";
         }
         Add($"-audio {audio}");
+
+        // USB 与输入设备（参考启动脚本：-device usb-tablet -usb）
+        if (vm.UsbEnabled)
+        {
+            Add("-usb");
+            if (vm.UsbTablet)
+            {
+                Add("-device usb-tablet");
+            }
+            if (vm.UsbMouse)
+            {
+                Add("-device usb-mouse");
+            }
+            if (vm.UsbKeyboard)
+            {
+                Add("-device usb-kbd");
+            }
+        }
 
         // 主硬盘：IDE #0
         if (!string.IsNullOrWhiteSpace(vm.Hdd1))
@@ -137,6 +167,24 @@ public static class QemuLauncher
         {
             var output = Math.Clamp(vm.Mpu401Output, 0, 127);
             Add($"-device mpu401,output={output}");
+        }
+
+        // VT8237 南桥内置 VT6420 SATA 控制器（id=sata），端口 sata.0 / sata.1
+        var vtSataDisks = vm.VtSataDisks;
+        if (vm.VtSataEnabled && vtSataDisks != null)
+        {
+            for (var i = 0; i < 2 && i < vtSataDisks.Count; i++)
+            {
+                var vtSata = vtSataDisks[i];
+                var vtPath = (vtSata?.Path ?? "").Trim().Trim('"');
+                if (string.IsNullOrEmpty(vtPath))
+                {
+                    continue;
+                }
+                var vtFmt = SafeFormat(vtSata?.Format);
+                Add($"-drive if=none,id=vsata{i},format={vtFmt},file={Quote(alias.Map(vtPath))}");
+                Add($"-device ide-hd,drive=vsata{i},bus=sata.{i}");
+            }
         }
 
         // Silicon Image SiI3114 4 口 SATA 控制器（id=sata2），端口 sata2.0 ~ sata2.3
@@ -355,6 +403,24 @@ public static class QemuLauncher
         if (!string.IsNullOrWhiteSpace(vm.Cdrom) && !File.Exists(vm.Cdrom))
         {
             throw new FileNotFoundException("光盘映像不存在：" + vm.Cdrom);
+        }
+
+        var vtSataDisksToValidate = vm.VtSataDisks;
+        if (vm.VtSataEnabled && vtSataDisksToValidate != null)
+        {
+            for (var i = 0; i < 2 && i < vtSataDisksToValidate.Count; i++)
+            {
+                var vtSata = vtSataDisksToValidate[i];
+                if (vtSata == null || string.IsNullOrWhiteSpace(vtSata.Path))
+                {
+                    continue;
+                }
+                var path = vtSata.Path.Trim().Trim('"');
+                if (!File.Exists(path))
+                {
+                    throw new FileNotFoundException($"VT8237 SATA 端口 {i} 硬盘映像不存在：{path}");
+                }
+            }
         }
 
         if (vm.Sii3114Enabled || vm.AnySataDisk)

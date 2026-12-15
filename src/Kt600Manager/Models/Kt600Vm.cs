@@ -54,9 +54,20 @@ public sealed class Kt600Vm
     public bool ModemEnabled { get; set; } = true;
     public string ModemComPort { get; set; } = "COM2";
 
+    /// <summary>VT8237 内置 USB 控制器（关闭时使用 -M kt600,usb=off）及 USB 输入设备</summary>
+    public bool UsbEnabled { get; set; } = true;
+    public bool UsbTablet { get; set; } = true;
+    public bool UsbMouse { get; set; }
+    public bool UsbKeyboard { get; set; }
+
     /// <summary>Roland MPU-401 MIDI 接口（ISA，默认 0x330 / IRQ5）</summary>
     public bool Mpu401Enabled { get; set; }
     public int Mpu401Output { get; set; } = 0;
+
+    /// <summary>VT8237 南桥内置 VT6420 SATA 控制器开关（关闭时使用 -M kt600,sata=off）</summary>
+    public bool VtSataEnabled { get; set; } = true;
+    /// <summary>VT8237 南桥内置 VT6420 SATA 控制器（id=sata）的 sata.0 / sata.1 两个端口</summary>
+    public List<SataDiskConfig> VtSataDisks { get; set; } = CreateEmptyVtSata();
 
     /// <summary>Silicon Image SiI3114 4 口 SATA 控制器（id=sata2）</summary>
     public bool Sii3114Enabled { get; set; }
@@ -96,6 +107,9 @@ public sealed class Kt600Vm
     public static List<SataDiskConfig> CreateEmptySata() =>
         Enumerable.Range(0, 4).Select(_ => new SataDiskConfig()).ToList();
 
+    public static List<SataDiskConfig> CreateEmptyVtSata() =>
+        Enumerable.Range(0, 2).Select(_ => new SataDiskConfig()).ToList();
+
     public void EnsureSataSlots()
     {
         SataDisks ??= CreateEmptySata();
@@ -109,14 +123,32 @@ public sealed class Kt600Vm
         }
     }
 
+    public void EnsureVtSataSlots()
+    {
+        VtSataDisks ??= CreateEmptyVtSata();
+        while (VtSataDisks.Count < 2)
+        {
+            VtSataDisks.Add(new SataDiskConfig());
+        }
+        if (VtSataDisks.Count > 2)
+        {
+            VtSataDisks.RemoveRange(2, VtSataDisks.Count - 2);
+        }
+    }
+
     [JsonIgnore]
     public bool AnySataDisk => SataDisks != null && SataDisks.Any(d => !string.IsNullOrWhiteSpace(d.Path));
+
+    [JsonIgnore]
+    public bool AnyVtSataDisk => VtSataDisks != null && VtSataDisks.Any(d => !string.IsNullOrWhiteSpace(d.Path));
 
     public Kt600Vm Clone()
     {
         var copy = (Kt600Vm)MemberwiseClone();
         copy.SataDisks = (SataDisks ?? CreateEmptySata()).Select(d => d.Clone()).ToList();
         copy.EnsureSataSlots();
+        copy.VtSataDisks = (VtSataDisks ?? CreateEmptyVtSata()).Select(d => d.Clone()).ToList();
+        copy.EnsureVtSataSlots();
         return copy;
     }
 }

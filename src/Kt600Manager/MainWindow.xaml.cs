@@ -202,12 +202,20 @@ public partial class MainWindow : Window
         AddDiskRow("主硬盘 (IDE #0)", vm.Hdd1, vm.Hdd1Format, isCd: false);
         AddDiskRow("第二硬盘 (IDE #2)", vm.Hdd2, vm.Hdd2Format, isCd: false);
         AddDiskRow("光驱 (IDE #1)", liveCd, "", isCd: true);
+        vm.EnsureVtSataSlots();
+        if (vm.VtSataEnabled)
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                AddDiskRow($"VT8237 SATA {i} (sata.{i})", vm.VtSataDisks[i].Path, vm.VtSataDisks[i].Format, isCd: false);
+            }
+        }
         if (vm.Sii3114Enabled || vm.AnySataDisk)
         {
             vm.EnsureSataSlots();
             for (var i = 0; i < 4; i++)
             {
-                AddDiskRow($"SATA 端口 {i} (sata2.{i})", vm.SataDisks[i].Path, vm.SataDisks[i].Format, isCd: false);
+                AddDiskRow($"SiI3114 端口 {i} (sata2.{i})", vm.SataDisks[i].Path, vm.SataDisks[i].Format, isCd: false);
             }
         }
 
@@ -344,6 +352,13 @@ public partial class MainWindow : Window
                 foreach (var sata in vm.SataDisks)
                 {
                     sata.Path = PathUtil.RemapFolder(sata.Path, oldFolder, target);
+                }
+            }
+            if (vm.VtSataDisks != null)
+            {
+                foreach (var vtSata in vm.VtSataDisks)
+                {
+                    vtSata.Path = PathUtil.RemapFolder(vtSata.Path, oldFolder, target);
                 }
             }
             vm.Folder = target;

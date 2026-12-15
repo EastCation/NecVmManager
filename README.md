@@ -43,12 +43,14 @@ NP21W 未在 `Runtime` 中找到 `bios.rom` 时会使用内置 BIOS；如需自�
 基于 MoeRain C-KT600L（QEMU `-M kt600`）的硬件配置：
 
 - 基本硬件：内存、CPU、TCG / WHPX 加速、传统 BIOS（`bios.bin`，适用于 Windows 2000/XP）或 32 位 UEFI（`OVMF-IA32.fd`）、标准 VGA 或 3dfx Voodoo3（`3k12sd.rom`）、SDL / GTK 显示、全屏、SDL / DirectSound / 无声、RTL8139 用户模式网卡、VT8237 MC'97 开关。
+- USB 与输入设备：可开关 VT8237 USB 控制器（`-usb`，关闭时使用 `-M kt600,usb=off`），并可选启用 USB 数位板（`-device usb-tablet`，默认启用，对应参考脚本）、USB 鼠标（`-device usb-mouse`）和 USB 键盘（`-device usb-kbd`）。
 - 存储：主硬盘（IDE #0）、第二硬盘（IDE #2）、光驱（IDE #1，支持 ISO / CUE / MDS 等自动识别）；通过 `Runtime\qemu-img.exe` 创建 qcow2 / VPC(VHD) / raw 映像。光驱始终以 `id=cd0` 挂载到 IDE #1，主界面支持运行中通过 HMP `change cd0 -f "..."` / `eject cd0` 实时切换与弹出光盘；未运行时修改会保存到 `vm.json`。
+- VT8237 内置 SATA：VT8237 南桥自带 VT6420 双口 SATA 控制器（`id=sata`，机器选项 `sata=on/off`），端口 `sata.0` / `sata.1` 各可挂载一块硬盘（`-drive if=none,id=vsataN,...` + `-device ide-hd,drive=vsataN,bus=sata.N`），对应参考脚本中 `data.vhd` 挂载到 `sata.0` 的方式。
 - 日期与时间（RTC）：`-rtc base=utc|localtime|<yyyy-MM-ddTHH:mm:ss>,clock=host|rt|vm,driftfix=slew|none`，支持使用宿主本地时间 / UTC，或指定客户机启动时的固定日期时间（例如 `2001-10-25 12:00:00`），并可选择时钟源与漂移修正。
 - ACPI 电池：`-device battery,charge=N,charging=on|off`，运行时可通过本机 HMP 监控口实时执行 `change battery on|off|0-100`，主界面会显示最新电量与充电状态。
 - Hayes 调制解调器：`-device hayes-modem,attach=COM1~COM4`（内置 PPP / Slirp）。
 - Roland MPU-401 MIDI 接口：`-device mpu401,output=N`（ISA 0x330 / IRQ5，输出到宿主 WinMM MIDI 设备，默认编号 0）。
-- Silicon Image SiI3114 四口 SATA 控制器：`-device sii3114,id=sata2[,romfile=...]`，端口 `sata2.0` ~ `sata2.3` 各可挂载一块 SATA 硬盘（qcow2 / VPC / raw），支持指定自备启动 ROM（例如 `b5500.bin`）。
+- Silicon Image SiI3114 四口 SATA 控制器（额外扩展，独立于 VT8237 内置 SATA）：`-device sii3114,id=sata2[,romfile=...]`，端口 `sata2.0` ~ `sata2.3` 各可挂载一块 SATA 硬盘（qcow2 / VPC / raw），支持指定自备启动 ROM（例如 `b5500.bin`）。
 - 额外高级参数可追加到 QEMU 命令行末尾。
 - QEMU 标准输出/错误重定向到虚拟机目录下的 `qemu.log`，启动失败时可从主界面查看日志末尾；停止时优先通过监控口发送 `quit` 优雅退出，超时后强制结束进程。
 

@@ -53,12 +53,21 @@ public static class VmStore
             vm.Cdrom = PathUtil.Resolve(vm.Folder, vm.Cdrom);
             vm.Sii3114Rom = PathUtil.Resolve(vm.Folder, vm.Sii3114Rom);
             vm.EnsureSataSlots();
+            vm.EnsureVtSataSlots();
             foreach (var sata in vm.SataDisks)
             {
                 sata.Path = PathUtil.Resolve(vm.Folder, sata.Path);
                 if (string.IsNullOrWhiteSpace(sata.Format))
                 {
                     sata.Format = "qcow2";
+                }
+            }
+            foreach (var vtSata in vm.VtSataDisks)
+            {
+                vtSata.Path = PathUtil.Resolve(vm.Folder, vtSata.Path);
+                if (string.IsNullOrWhiteSpace(vtSata.Format))
+                {
+                    vtSata.Format = "qcow2";
                 }
             }
             if (string.IsNullOrWhiteSpace(vm.Name))
@@ -115,6 +124,10 @@ public static class VmStore
         foreach (var sata in stored.SataDisks)
         {
             sata.Path = PathUtil.ToStorage(vm.Folder, sata.Path);
+        }
+        foreach (var vtSata in stored.VtSataDisks)
+        {
+            vtSata.Path = PathUtil.ToStorage(vm.Folder, vtSata.Path);
         }
 
         var json = JsonSerializer.Serialize(stored, AppPaths.JsonOptions);

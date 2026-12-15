@@ -21,6 +21,7 @@ public partial class EditVmWindow : Window
         _isNew = isNew;
 
         vm.EnsureSataSlots();
+        vm.EnsureVtSataSlots();
 
         Title = isNew ? "新建 KT600 虚拟机" : "编辑虚拟机配置";
         HeaderTitle.Text = isNew ? "新建 KT600 虚拟机" : "编辑虚拟机配置";
@@ -44,7 +45,8 @@ public partial class EditVmWindow : Window
         Hdd1FormatBox.ItemsSource = ToOptions(QemuOptions.DiskFormatOptions);
         Hdd2FormatBox.ItemsSource = ToOptions(QemuOptions.DiskFormatOptions);
         var sataFormatBoxes = new[] { Sata1FormatBox, Sata2FormatBox, Sata3FormatBox, Sata4FormatBox };
-        foreach (var box in sataFormatBoxes)
+        var vtSataFormatBoxes = new[] { VtSata1FormatBox, VtSata2FormatBox };
+        foreach (var box in sataFormatBoxes.Concat(vtSataFormatBoxes))
         {
             box.ItemsSource = ToOptions(QemuOptions.DiskFormatOptions);
         }
@@ -70,6 +72,11 @@ public partial class EditVmWindow : Window
         FullscreenBox.IsChecked = vm.Fullscreen;
         NetworkBox.IsChecked = vm.NetworkEnabled;
         Mc97Box.IsChecked = vm.Mc97Enabled;
+        UsbEnabledBox.IsChecked = vm.UsbEnabled;
+        UsbTabletBox.IsChecked = vm.UsbTablet;
+        UsbMouseBox.IsChecked = vm.UsbMouse;
+        UsbKeyboardBox.IsChecked = vm.UsbKeyboard;
+        UpdateUsbInputState();
 
         Hdd1Box.Text = vm.Hdd1;
         Hdd1FormatBox.SelectedValue = vm.Hdd1Format;
@@ -79,6 +86,7 @@ public partial class EditVmWindow : Window
 
         Mpu401EnabledBox.IsChecked = vm.Mpu401Enabled;
         Mpu401OutputBox.Text = vm.Mpu401Output.ToString();
+        VtSataEnabledBox.IsChecked = vm.VtSataEnabled;
         Sii3114EnabledBox.IsChecked = vm.Sii3114Enabled;
         Sii3114RomBox.Text = vm.Sii3114Rom;
 
@@ -88,6 +96,13 @@ public partial class EditVmWindow : Window
             var sata = vm.SataDisks[i];
             sataBoxes[i].Text = sata.Path;
             sataFormatBoxes[i].SelectedValue = string.IsNullOrWhiteSpace(sata.Format) ? "qcow2" : sata.Format;
+        }
+        var vtSataBoxes = new[] { VtSata1Box, VtSata2Box };
+        for (var i = 0; i < 2; i++)
+        {
+            var vtSata = vm.VtSataDisks[i];
+            vtSataBoxes[i].Text = vtSata.Path;
+            vtSataFormatBoxes[i].SelectedValue = string.IsNullOrWhiteSpace(vtSata.Format) ? "qcow2" : vtSata.Format;
         }
 
         BatteryEnabledBox.IsChecked = vm.BatteryEnabled;
@@ -115,7 +130,7 @@ public partial class EditVmWindow : Window
         UpdateRtcInputState();
         if (Hdd1FormatBox.SelectedItem == null) Hdd1FormatBox.SelectedIndex = 0;
         if (Hdd2FormatBox.SelectedItem == null) Hdd2FormatBox.SelectedIndex = 0;
-        foreach (var box in sataFormatBoxes)
+        foreach (var box in sataFormatBoxes.Concat(vtSataFormatBoxes))
         {
             if (box.SelectedItem == null) box.SelectedIndex = 0;
         }
@@ -251,6 +266,27 @@ public partial class EditVmWindow : Window
     private void ClearSata3_Click(object sender, RoutedEventArgs e) => Sata3Box.Text = "";
     private void ClearSata4_Click(object sender, RoutedEventArgs e) => Sata4Box.Text = "";
 
+    private void NewVtSata1_Click(object sender, RoutedEventArgs e) => NewHdd(VtSata1Box, VtSata1FormatBox);
+    private void NewVtSata2_Click(object sender, RoutedEventArgs e) => NewHdd(VtSata2Box, VtSata2FormatBox);
+    private void BrowseVtSata1_Click(object sender, RoutedEventArgs e) => BrowseHdd(VtSata1Box, VtSata1FormatBox);
+    private void BrowseVtSata2_Click(object sender, RoutedEventArgs e) => BrowseHdd(VtSata2Box, VtSata2FormatBox);
+    private void ClearVtSata1_Click(object sender, RoutedEventArgs e) => VtSata1Box.Text = "";
+    private void ClearVtSata2_Click(object sender, RoutedEventArgs e) => VtSata2Box.Text = "";
+
+    private void UsbEnabled_Changed(object sender, RoutedEventArgs e) => UpdateUsbInputState();
+
+    private void UpdateUsbInputState()
+    {
+        if (UsbEnabledBox == null || UsbTabletBox == null || UsbMouseBox == null || UsbKeyboardBox == null)
+        {
+            return;
+        }
+        var enabled = UsbEnabledBox.IsChecked == true;
+        UsbTabletBox.IsEnabled = enabled;
+        UsbMouseBox.IsEnabled = enabled;
+        UsbKeyboardBox.IsEnabled = enabled;
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         var name = (NameBox.Text ?? "").Trim();
@@ -326,6 +362,28 @@ public partial class EditVmWindow : Window
         _vm.Mpu401Enabled = Mpu401EnabledBox.IsChecked == true;
         _vm.Mpu401Output = mpuOutput;
         _vm.Sii3114Rom = (Sii3114RomBox.Text ?? "").Trim().Trim('"');
+
+        _vm.UsbEnabled = UsbEnabledBox.IsChecked == true;
+        _vm.UsbTablet = UsbTabletBox.IsChecked == true;
+        _vm.UsbMouse = UsbMouseBox.IsChecked == true;
+        _vm.UsbKeyboard = UsbKeyboardBox.IsChecked == true;
+
+        var vtSataSources = new[]
+        {
+            (VtSata1Box, VtSata1FormatBox),
+            (VtSata2Box, VtSata2FormatBox),
+        };
+        var vtSataList = new List<SataDiskConfig>();
+        foreach (var (pathBox, formatBox) in vtSataSources)
+        {
+            vtSataList.Add(new SataDiskConfig
+            {
+                Path = (pathBox.Text ?? "").Trim().Trim('"'),
+                Format = formatBox.SelectedValue as string ?? "qcow2",
+            });
+        }
+        _vm.VtSataDisks = vtSataList;
+        _vm.VtSataEnabled = VtSataEnabledBox.IsChecked == true;
 
         var sataSources = new[]
         {

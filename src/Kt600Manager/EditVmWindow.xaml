@@ -117,6 +117,21 @@
                     </StackPanel>
                 </Border>
 
+                <!-- USB 与输入设备 -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="USB 与输入设备" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="UsbEnabledBox" Content="启用 USB 支持（-usb，VT8237 内置 UHCI / EHCI 控制器）" Margin="0,0,0,10" Checked="UsbEnabled_Changed" Unchecked="UsbEnabled_Changed"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <CheckBox x:Name="UsbTabletBox" Content="USB 数位板 / 指针（-device usb-tablet，推荐）" Margin="0,0,22,0"/>
+                            <CheckBox x:Name="UsbMouseBox" Content="USB 鼠标（-device usb-mouse）" Margin="0,0,22,0"/>
+                            <CheckBox x:Name="UsbKeyboardBox" Content="USB 键盘（-device usb-kbd）"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource HintText}"
+                                   Text="参考启动脚本使用 USB 数位板实现鼠标绝对定位；其他 USB 设备可在“高级”中通过额外 QEMU 参数（例如 -device usb-storage,drive=...）添加。"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- 存储 -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                     <StackPanel>
@@ -166,7 +181,7 @@
                     <StackPanel>
                         <TextBlock Text="扩展外设（MPU-401 / SATA）" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,4"/>
                         <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,12"
-                                   Text="MPU-401 为 ISA 接口 MIDI 设备（0x330 / IRQ5），输出到宿主 WinMM MIDI 设备；SiI3114 为四口 SATA 控制器（sata2.0 ~ sata2.3），可挂载最多 4 块 SATA 硬盘，并可指定自备启动 ROM（如 b5500.bin）。填写 SATA 硬盘或 ROM 时会自动启用控制器。"/>
+                                   Text="MPU-401 为 ISA 接口 MIDI 设备（0x330 / IRQ5），输出到宿主 WinMM MIDI 设备；VT8237 南桥内置 VT6420 双口 SATA（sata.0 / sata.1）；SiI3114 为额外四口 SATA 控制器（sata2.0 ~ sata2.3），可指定自备启动 ROM（如 b5500.bin），填写 SiI3114 硬盘或 ROM 时会自动启用控制器。"/>
 
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
@@ -189,6 +204,47 @@
                                        Text="宿主 WinMM MIDI 输出设备编号，通常为 0（0 ~ 127）" VerticalAlignment="Center"/>
                         </Grid>
 
+                        <!-- VT8237 内置 SATA（VT6420） -->
+                        <TextBlock Text="VT8237 内置 SATA（VT6420，id=sata）" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,4,0,4"/>
+                        <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,8"
+                                   Text="KT600 南桥 VT8237 内置的两个 SATA 端口 sata.0 / sata.1，每个端口可挂载一块硬盘（对应 -device ide-hd,drive=vsataN,bus=sata.N）；填写硬盘时会自动启用控制器。"/>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="控制器" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+                            <CheckBox Grid.Column="1" x:Name="VtSataEnabledBox" Content="启用 VT8237 内置 SATA 控制器（VT6420，id=sata；取消则 -M kt600,sata=off）" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="128"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="VT8237 端口 0" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="VtSata1Box" Margin="0,0,8,10"/>
+                            <ComboBox Grid.Row="0" Grid.Column="2" x:Name="VtSata1FormatBox" Margin="0,0,8,10" DisplayMemberPath="Label" SelectedValuePath="Value"/>
+                            <Button Grid.Row="0" Grid.Column="3" Content="新建" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="NewVtSata1_Click"/>
+                            <Button Grid.Row="0" Grid.Column="4" Content="浏览" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="BrowseVtSata1_Click"/>
+                            <Button Grid.Row="0" Grid.Column="5" Content="清除" Style="{StaticResource SmallButton}" Margin="0,0,0,10" Click="ClearVtSata1_Click"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="VT8237 端口 1" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="VtSata2Box" Margin="0,0,8,0"/>
+                            <ComboBox Grid.Row="1" Grid.Column="2" x:Name="VtSata2FormatBox" Margin="0,0,8,0" DisplayMemberPath="Label" SelectedValuePath="Value"/>
+                            <Button Grid.Row="1" Grid.Column="3" Content="新建" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="NewVtSata2_Click"/>
+                            <Button Grid.Row="1" Grid.Column="4" Content="浏览" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="BrowseVtSata2_Click"/>
+                            <Button Grid.Row="1" Grid.Column="5" Content="清除" Style="{StaticResource SmallButton}" Margin="0,0,0,0" Click="ClearVtSata2_Click"/>
+                        </Grid>
+
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120"/>
@@ -196,7 +252,7 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="SATA 控制器" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="0" Text="SiI3114 控制器" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
                             <CheckBox Grid.Column="1" x:Name="Sii3114EnabledBox" Content="启用 Silicon Image SiI3114（-device sii3114,id=sata2）" VerticalAlignment="Center"/>
                             <Button Grid.Column="2" Content="浏览 ROM" Style="{StaticResource SmallButton}" Margin="8,0,6,0" Click="BrowseSiiRom_Click" ToolTip="选择自备的 SiI3114 启动 ROM（例如 b5500.bin）"/>
                             <Button Grid.Column="3" Content="清除" Style="{StaticResource SmallButton}" Click="ClearSiiRom_Click"/>
@@ -220,7 +276,7 @@
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="SiI3114 启动 ROM" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
                             <TextBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="6" x:Name="Sii3114RomBox" Margin="0,0,0,10"/>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="SATA 硬盘映像" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="SiI3114 硬盘映像" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
                             <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="6" Style="{StaticResource HintText}"
                                        Text="每个端口对应一个 sata2.N 设备；可选择 qcow2 / VPC(VHD) / raw 映像，或点击“新建”创建。" Margin="0,0,0,10"/>
                         </Grid>
@@ -241,28 +297,28 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="SATA 端口 0" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="SiI3114 端口 0" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
                             <TextBox Grid.Row="0" Grid.Column="1" x:Name="Sata1Box" Margin="0,0,8,10"/>
                             <ComboBox Grid.Row="0" Grid.Column="2" x:Name="Sata1FormatBox" Margin="0,0,8,10" DisplayMemberPath="Label" SelectedValuePath="Value"/>
                             <Button Grid.Row="0" Grid.Column="3" Content="新建" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="NewSata1_Click"/>
                             <Button Grid.Row="0" Grid.Column="4" Content="浏览" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="BrowseSata1_Click"/>
                             <Button Grid.Row="0" Grid.Column="5" Content="清除" Style="{StaticResource SmallButton}" Margin="0,0,0,10" Click="ClearSata1_Click"/>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="SATA 端口 1" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="SiI3114 端口 1" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
                             <TextBox Grid.Row="1" Grid.Column="1" x:Name="Sata2Box" Margin="0,0,8,10"/>
                             <ComboBox Grid.Row="1" Grid.Column="2" x:Name="Sata2FormatBox" Margin="0,0,8,10" DisplayMemberPath="Label" SelectedValuePath="Value"/>
                             <Button Grid.Row="1" Grid.Column="3" Content="新建" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="NewSata2_Click"/>
                             <Button Grid.Row="1" Grid.Column="4" Content="浏览" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="BrowseSata2_Click"/>
                             <Button Grid.Row="1" Grid.Column="5" Content="清除" Style="{StaticResource SmallButton}" Margin="0,0,0,10" Click="ClearSata2_Click"/>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="SATA 端口 2" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="SiI3114 端口 2" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
                             <TextBox Grid.Row="2" Grid.Column="1" x:Name="Sata3Box" Margin="0,0,8,10"/>
                             <ComboBox Grid.Row="2" Grid.Column="2" x:Name="Sata3FormatBox" Margin="0,0,8,10" DisplayMemberPath="Label" SelectedValuePath="Value"/>
                             <Button Grid.Row="2" Grid.Column="3" Content="新建" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="NewSata3_Click"/>
                             <Button Grid.Row="2" Grid.Column="4" Content="浏览" Style="{StaticResource SmallButton}" Margin="0,0,6,10" Click="BrowseSata3_Click"/>
                             <Button Grid.Row="2" Grid.Column="5" Content="清除" Style="{StaticResource SmallButton}" Margin="0,0,0,10" Click="ClearSata3_Click"/>
 
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="SATA 端口 3" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="SiI3114 端口 3" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
                             <TextBox Grid.Row="3" Grid.Column="1" x:Name="Sata4Box" Margin="0,0,8,0"/>
                             <ComboBox Grid.Row="3" Grid.Column="2" x:Name="Sata4FormatBox" Margin="0,0,8,0" DisplayMemberPath="Label" SelectedValuePath="Value"/>
                             <Button Grid.Row="3" Grid.Column="3" Content="新建" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="NewSata4_Click"/>
