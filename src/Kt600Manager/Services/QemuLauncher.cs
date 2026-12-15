@@ -1,0 +1,482 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Kt600Manager.Models;
+
+namespace Kt600Manager.Services;
+
+public sealed class RunningVm
+{
+    public required Kt600Vm Vm { get; init; }
+    public required Process Process { get; init; }
+    public required int MonitorPort { get; init; }
+    public required string LogPath { get; init; }
+    public StreamWriter? LogWriter { get; set; }
+}
+
+/// <summary>
+/// 负责构造 QEMU 命令行、启动/停止进程，以及通过本机 TCP HMP 监控口发送命令
+/// （例如 quit、change battery on|off|&lt;0-100&gt;）。
+/// </summary>
+public static class QemuLauncher
+{
+    public static bool RuntimeReady =>
+        File.Exists(AppPaths.QemuExe) &&
+        File.Exists(AppPaths.QemuImgExe) &&
+        Directory.Exists(AppPaths.PcBiosDir) &&
+        File.Exists(AppPaths.BiosPath("bios.bin"));
+
+    public static string BuildArguments(Kt600Vm vm, int monitorPort)
+    {
+        var sb = new StringBuilder();
+        void Add(string arg) => sb.Append(arg).Append(' ');
+        static string Quote(string value) => "\"" + (value ?? "").Replace("\"", "'") + "\"";
+
+        // QEMU 的 argv 按 ANSI 代码页解析，非 ASCII 路径需要通过 ASCII 别名传入
+        var alias = QemuAlias.Prepare(vm.Folder);
+
+        var mc97 = vm.Mc97Enabled ? "" : ",mc97=off";
+        Add($"-M kt600{mc97}");
+        Add($"-name {Quote(AsciiDisplayName(vm.Name))}");
+
+        var accel = string.Equals(vm.Accelerator, "whpx", StringComparison.OrdinalIgnoreCase) ? "whpx" : "tcg";
+        Add($"-accel {accel}");
+
+        var cpu = (vm.Cpu ?? "").Trim();
+        if (!string.IsNullOrEmpty(cpu))
+        {
+            Add($"-cpu {Quote(cpu)}");
+        }
+
+        // 固件与 pc-bios 使用相对于 Runtime 工作目录的 ASCII 路径，避免应用目录含中文时失败
+        Add($"-bios {Quote(Path.GetFileName(AppPaths.BiosPath(vm.Bios)))}");
+        Add($"-m {Math.Clamp(vm.MemoryMb, 32, 8192)}");
+        Add($"-L {Quote("pc-bios")}");
+        Add("-rtc base=localtime");
+
+        if (string.Equals(vm.Vga, "voodoo3", StringComparison.OrdinalIgnoreCase))
+        {
+            Add($"-device voodoo3-vga,romfile={Quote(Path.GetFileName(AppPaths.VoodooRom))}");
+        }
+        else
+        {
+            Add("-vga std");
+        }
+
+        var display = string.Equals(vm.DisplayBackend, "gtk", StringComparison.OrdinalIgnoreCase) ? "gtk" : "sdl";
+        Add($"-display {display}");
+        if (vm.Fullscreen)
+        {
+            Add("-full-screen");
+        }
+
+        var audio = (vm.AudioBackend ?? "sdl").ToLowerInvariant();
+        if (audio is not ("sdl" or "dsound" or "none"))
+        {
+            audio = "sdl";
+        }
+        Add($"-audio {audio}");
+
+        // 主硬盘：IDE #0
+        if (!string.IsNullOrWhiteSpace(vm.Hdd1))
+        {
+            var fmt = SafeFormat(vm.Hdd1Format);
+            Add($"-drive if=none,id=hda,format={fmt},file={Quote(alias.Map(vm.Hdd1))}");
+            Add("-device ide-hd,drive=hda,bus=ide.0");
+        }
+
+        // 第二硬盘：IDE #2（次 IDE 通道主盘）
+        if (!string.IsNullOrWhiteSpace(vm.Hdd2))
+        {
+            var fmt = SafeFormat(vm.Hdd2Format);
+            Add($"-drive if=none,id=hdb,format={fmt},file={Quote(alias.Map(vm.Hdd2))}");
+            Add("-device ide-hd,drive=hdb,bus=ide.2");
+        }
+
+        // 光驱：IDE #1（主 IDE 通道从盘），不指定 format 以支持 ISO 与 CUE/MDS 音频 CD 自动识别
+        if (!string.IsNullOrWhiteSpace(vm.Cdrom))
+        {
+            Add($"-drive if=none,id=cd0,media=cdrom,file={Quote(alias.Map(vm.Cdrom))}");
+            Add("-device ide-cd,drive=cd0,bus=ide.1");
+        }
+
+        Add($"-boot order={(string.Equals(vm.BootOrder, "dc", StringComparison.OrdinalIgnoreCase) ? "dc" : "c")}");
+
+        if (vm.NetworkEnabled)
+        {
+            Add("-nic user,model=rtl8139");
+        }
+
+        var com = string.IsNullOrWhiteSpace(vm.ModemComPort) ? "COM2" : vm.ModemComPort.ToUpperInvariant();
+        var modemOnCom1 = vm.ModemEnabled && com == "COM1";
+        if (!modemOnCom1)
+        {
+            Add("-serial null");
+        }
+        if (vm.ModemEnabled)
+        {
+            Add($"-device hayes-modem,attach={com}");
+        }
+
+        if (vm.BatteryEnabled)
+        {
+            var charge = Math.Clamp(vm.BatteryCharge, 0, 100);
+            Add($"-device battery,charge={charge},charging={(vm.BatteryCharging ? "on" : "off")}");
+        }
+
+        // Roland MPU-401 MIDI 接口（ISA，默认 0x330 / IRQ5）
+        // output 指定 WinMM MIDI 输出设备编号；不指定时 QEMU 会在控制台等待用户选择，因此始终显式传入。
+        if (vm.Mpu401Enabled)
+        {
+            var output = Math.Clamp(vm.Mpu401Output, 0, 127);
+            Add($"-device mpu401,output={output}");
+        }
+
+        // Silicon Image SiI3114 4 口 SATA 控制器（id=sata2），端口 sata2.0 ~ sata2.3
+        if (vm.Sii3114Enabled || vm.AnySataDisk)
+        {
+            var romArg = "";
+            var rom = (vm.Sii3114Rom ?? "").Trim().Trim('"');
+            if (!string.IsNullOrEmpty(rom))
+            {
+                var fullRom = ResolveSii3114Rom(vm, rom);
+                if (File.Exists(fullRom))
+                {
+                    romArg = ",romfile=" + Quote(alias.Map(fullRom));
+                }
+            }
+            Add($"-device sii3114,id=sata2{romArg}");
+
+            for (var i = 0; i < 4; i++)
+            {
+                var sata = vm.SataDisks != null && i < vm.SataDisks.Count ? vm.SataDisks[i] : null;
+                var sataPath = (sata?.Path ?? "").Trim().Trim('"');
+                if (string.IsNullOrEmpty(sataPath))
+                {
+                    continue;
+                }
+                var sataFmt = SafeFormat(sata?.Format);
+                Add($"-drive if=none,id=sata{i},format={sataFmt},file={Quote(alias.Map(sataPath))}");
+                Add($"-device ide-hd,drive=sata{i},bus=sata2.{i}");
+            }
+        }
+
+        Add($"-monitor tcp:127.0.0.1:{monitorPort},server=on,wait=off");
+
+        var extra = (vm.ExtraArgs ?? "").Trim();
+        if (!string.IsNullOrEmpty(extra))
+        {
+            sb.Append(extra).Append(' ');
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string AsciiDisplayName(string? name)
+    {
+        var value = (name ?? "").Trim();
+        if (QemuAlias.IsAscii(value))
+        {
+            return string.IsNullOrEmpty(value) ? "MoeRain C-KT600L" : value;
+        }
+        // QEMU 的窗口标题参数同样按 ANSI 解析，含中文时替换为可读的 ASCII 标题
+        var ascii = new string(value.Where(c => c >= 0x20 && c <= 0x7E).ToArray()).Trim();
+        return string.IsNullOrEmpty(ascii) ? "MoeRain C-KT600L" : ascii;
+    }
+
+    public static string ResolveSii3114Rom(Kt600Vm vm, string rom)
+    {
+        var value = (rom ?? "").Trim().Trim('"');
+        if (string.IsNullOrEmpty(value))
+        {
+            return "";
+        }
+        try
+        {
+            var full = Path.IsPathRooted(value)
+                ? Path.GetFullPath(value)
+                : Path.GetFullPath(Path.Combine(vm.Folder, value));
+            if (File.Exists(full))
+            {
+                return full;
+            }
+            // 允许直接填写 Runtime 目录下的 ROM 文件名
+            if (!Path.IsPathRooted(value))
+            {
+                var inRuntime = Path.Combine(AppPaths.RuntimeDir, value);
+                if (File.Exists(inRuntime))
+                {
+                    return Path.GetFullPath(inRuntime);
+                }
+            }
+            return full;
+        }
+        catch
+        {
+            return value;
+        }
+    }
+
+    private static string SafeFormat(string? format)
+    {
+        var value = (format ?? "qcow2").ToLowerInvariant();
+        return value is "qcow2" or "vpc" or "raw" or "vmdk" ? value : "qcow2";
+    }
+
+    public static int GetFreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    public static RunningVm Start(Kt600Vm vm)
+    {
+        if (!File.Exists(AppPaths.QemuExe))
+        {
+            throw new FileNotFoundException("未找到 QEMU 模拟器：" + AppPaths.QemuExe);
+        }
+        if (!Directory.Exists(AppPaths.PcBiosDir))
+        {
+            throw new DirectoryNotFoundException("未找到 pc-bios 目录：" + AppPaths.PcBiosDir);
+        }
+
+        var bios = AppPaths.BiosPath(vm.Bios);
+        if (!File.Exists(bios))
+        {
+            throw new FileNotFoundException("未找到固件文件：" + bios);
+        }
+        if (string.Equals(vm.Vga, "voodoo3", StringComparison.OrdinalIgnoreCase) && !File.Exists(AppPaths.VoodooRom))
+        {
+            throw new FileNotFoundException("未找到 Voodoo3 BIOS ROM：" + AppPaths.VoodooRom);
+        }
+        if (!string.IsNullOrWhiteSpace(vm.Hdd1) && !File.Exists(vm.Hdd1))
+        {
+            throw new FileNotFoundException("主硬盘映像不存在：" + vm.Hdd1);
+        }
+        if (!string.IsNullOrWhiteSpace(vm.Hdd2) && !File.Exists(vm.Hdd2))
+        {
+            throw new FileNotFoundException("第二硬盘映像不存在：" + vm.Hdd2);
+        }
+        if (!string.IsNullOrWhiteSpace(vm.Cdrom) && !File.Exists(vm.Cdrom))
+        {
+            throw new FileNotFoundException("光盘映像不存在：" + vm.Cdrom);
+        }
+
+        if (vm.Sii3114Enabled || vm.AnySataDisk)
+        {
+            var rom = (vm.Sii3114Rom ?? "").Trim().Trim('"');
+            if (!string.IsNullOrEmpty(rom))
+            {
+                var romPath = ResolveSii3114Rom(vm, rom);
+                if (!File.Exists(romPath))
+                {
+                    throw new FileNotFoundException("SiI3114 启动 ROM 不存在：" + romPath);
+                }
+            }
+            if (vm.SataDisks != null)
+            {
+                for (var i = 0; i < vm.SataDisks.Count; i++)
+                {
+                    var sata = vm.SataDisks[i];
+                    if (sata == null || string.IsNullOrWhiteSpace(sata.Path))
+                    {
+                        continue;
+                    }
+                    var path = sata.Path.Trim().Trim('"');
+                    if (!File.Exists(path))
+                    {
+                        throw new FileNotFoundException($"SATA 端口 {i} 硬盘映像不存在：{path}");
+                    }
+                }
+            }
+        }
+
+        Directory.CreateDirectory(vm.Folder);
+        var port = GetFreePort();
+        var args = BuildArguments(vm, port);
+        var logPath = Path.Combine(vm.Folder, "qemu.log");
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = AppPaths.QemuExe,
+            Arguments = args,
+            WorkingDirectory = AppPaths.RuntimeDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+
+        var logWriter = new StreamWriter(
+            new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite),
+            new UTF8Encoding(false)) { AutoFlush = true };
+        logWriter.WriteLine("命令行: " + AppPaths.QemuExe + " " + args);
+        logWriter.WriteLine();
+
+        var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        process.OutputDataReceived += (_, e) => WriteLog(logWriter, e.Data);
+        process.ErrorDataReceived += (_, e) => WriteLog(logWriter, e.Data);
+
+        if (!process.Start())
+        {
+            logWriter.Dispose();
+            throw new InvalidOperationException("无法启动 QEMU 进程。");
+        }
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        return new RunningVm
+        {
+            Vm = vm,
+            Process = process,
+            MonitorPort = port,
+            LogPath = logPath,
+            LogWriter = logWriter
+        };
+    }
+
+    private static void WriteLog(StreamWriter writer, string? line)
+    {
+        if (line == null)
+        {
+            return;
+        }
+        try
+        {
+            lock (writer)
+            {
+                writer.WriteLine(line);
+            }
+        }
+        catch
+        {
+            // 进程退出时日志写入失败可忽略
+        }
+    }
+
+    public static string ReadLogTail(string logPath, int maxLines = 14)
+    {
+        try
+        {
+            using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(fs, Encoding.UTF8);
+            var lines = new List<string>();
+            while (reader.ReadLine() is { } line)
+            {
+                lines.Add(line);
+            }
+            return string.Join("\n", lines.TakeLast(maxLines));
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// 向 HMP 监控口发送一条命令并返回响应文本（去掉提示符）。
+    /// 连接失败时返回 false。
+    /// </summary>
+    public static bool SendMonitorCommand(int port, string command, out string response, int timeoutMs = 4000)
+    {
+        response = "";
+        try
+        {
+            using var client = new TcpClient();
+            var connect = client.ConnectAsync(IPAddress.Loopback, port);
+            if (!connect.Wait(1500) || !client.Connected)
+            {
+                return false;
+            }
+            client.NoDelay = true;
+            using var stream = client.GetStream();
+            stream.ReadTimeout = 250;
+            stream.WriteTimeout = 2000;
+
+            // 读取并丢弃初始欢迎信息和提示符
+            ReadUntilPrompt(stream, 1500);
+
+            var payload = Encoding.ASCII.GetBytes(command + "\n");
+            stream.Write(payload, 0, payload.Length);
+            stream.Flush();
+
+            var text = ReadUntilPrompt(stream, timeoutMs);
+            response = CleanResponse(text);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string ReadUntilPrompt(NetworkStream stream, int timeoutMs)
+    {
+        var sb = new StringBuilder();
+        var buffer = new byte[4096];
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            try
+            {
+                var n = stream.Read(buffer, 0, buffer.Length);
+                if (n <= 0)
+                {
+                    break;
+                }
+                sb.Append(Encoding.UTF8.GetString(buffer, 0, n));
+                if (sb.ToString().Contains("(qemu)", StringComparison.Ordinal))
+                {
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+                // 读超时，继续等待直到总超时
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string CleanResponse(string text)
+    {
+        var value = text.Replace("(qemu)", "").Replace("\r", "").Trim();
+        return value.Trim();
+    }
+
+    public static bool RequestStop(RunningVm running, int gracefulWaitMs = 4000)
+    {
+        var process = running.Process;
+        if (process.HasExited)
+        {
+            return true;
+        }
+
+        // 优先通过监控口发送 quit，让客户机与磁盘正常关闭
+        SendMonitorCommand(running.MonitorPort, "quit", out _, 1200);
+
+        try
+        {
+            if (process.WaitForExit(gracefulWaitMs))
+            {
+                return true;
+            }
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(3000);
+        }
+        catch
+        {
+            // 进程可能已经退出
+        }
+        return process.HasExited;
+    }
+}

@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Manager</AssemblyName>
+    <RootNamespace>Pc98Manager</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>PC-98 虚拟机管理器</Product>
+    <AssemblyTitle>PC-98 虚拟机管理器</AssemblyTitle>
+    <Description>基于 Neko Project 21/W 的 PC-98 虚拟机管理器</Description>
+  </PropertyGroup>
+
+</Project>
