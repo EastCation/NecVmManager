@@ -1,8 +1,8 @@
 ﻿<Window x:Class="Kt600Manager.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="KT600 虚拟机管理器" Height="780" Width="1220"
-        MinHeight="680" MinWidth="1020"
+        Title="KT600 虚拟机管理器" Height="880" Width="1220"
+        MinHeight="720" MinWidth="1020"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource BgBrush}"
         FontFamily="Microsoft YaHei UI, Segoe UI">
@@ -97,6 +97,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
@@ -169,7 +170,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- 光驱切换 -->
+                        <!-- 运行时控制 -->
                         <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
                             <Grid>
                                 <Grid.RowDefinitions>
@@ -177,24 +178,88 @@
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
                                 <Grid Grid.Row="0" Margin="0,0,0,8">
-                                    <TextBlock Text="光驱（IDE #1 · cd0）" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                                    <TextBlock x:Name="CdStateText" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="220,0,0,0"/>
+                                    <TextBlock Text="运行时控制" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                    <TextBlock x:Name="RuntimeControlStateText" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center"/>
                                 </Grid>
-                                <Grid Grid.Row="1">
+                                <StackPanel Grid.Row="1" Orientation="Horizontal">
+                                    <Button x:Name="HardResetButton" Content="硬重启" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="HardReset_Click" ToolTip="立即复位虚拟机（QEMU system_reset），不等待客户机响应"/>
+                                    <Button x:Name="AcpiRebootButton" Content="ACPI 重启" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="AcpiReboot_Click" ToolTip="向客户机发起重启复位（QEMU 无独立 ACPI 重启命令，使用 system_reset 实现）"/>
+                                    <Button x:Name="AcpiPowerDownButton" Content="ACPI 关机" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="AcpiPowerDown_Click" ToolTip="向客户机发送 ACPI 电源按钮事件（system_powerdown），等待客户机正常关机"/>
+                                    <Button x:Name="HardPowerOffButton" Content="硬关机" Style="{StaticResource DangerOutlineButton}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="HardPowerOff_Click" ToolTip="立即结束 QEMU 进程（硬断电），未保存的数据可能丢失"/>
+                                    <Button x:Name="SendCadButton" Content="发送 Ctrl+Alt+Del" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="SendCad_Click" ToolTip="向客户机发送 Ctrl+Alt+Del 组合键（sendkey ctrl-alt-delete）"/>
+                                    <Button x:Name="MonitorButton" Content="Monitor…" Style="{StaticResource SmallButton}" Click="OpenMonitor_Click" ToolTip="打开 QEMU HMP 监控窗口，可直接输入任意 monitor 命令"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 可移动设备与 USB -->
+                        <Border Grid.Row="4" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <TextBlock Text="可移动设备与 USB（临时挂载，不写入配置）" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                    <TextBlock x:Name="RemovableStateText" HorizontalAlignment="Right" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="260,0,0,0"/>
+                                </Grid>
+
+                                <!-- 光驱 -->
+                                <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" x:Name="CdChangeButton" Content="切换光盘…" Style="{StaticResource SmallButton}" Margin="0,0,8,0" Click="CdChange_Click" ToolTip="选择 ISO / CUE / MDS 等光盘映像；运行中实时切换，未运行时保存到配置"/>
-                                    <Button Grid.Column="1" x:Name="CdEjectButton" Content="弹出光盘" Style="{StaticResource SmallButton}" Margin="0,0,12,0" Click="CdEject_Click" ToolTip="运行中弹出光盘；未运行时清空配置中的光盘映像"/>
-                                    <TextBlock Grid.Column="2" x:Name="CdPathText" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="0" Text="光驱（IDE #1 · cd0）" FontSize="12" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" x:Name="CdChangeButton" Content="切换光盘…" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="CdChange_Click" ToolTip="选择 ISO / CUE / MDS 等光盘映像；运行中实时切换，未运行时保存到配置"/>
+                                    <Button Grid.Column="2" x:Name="CdEjectButton" Content="弹出光盘" Style="{StaticResource SmallButton}" Margin="0,0,10,0" Click="CdEject_Click" ToolTip="运行中弹出光盘；未运行时清空配置中的光盘映像"/>
+                                    <TextBlock Grid.Column="3" x:Name="CdPathText" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 </Grid>
-                            </Grid>
+
+                                <!-- 软驱 -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="软驱（floppy0，临时）" FontSize="12" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" x:Name="FloppyChangeButton" Content="挂载/切换软盘…" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="FloppyChange_Click" ToolTip="运行中临时切换软盘映像（img / ima / dsk 等），不写入配置"/>
+                                    <Button Grid.Column="2" x:Name="FloppyEjectButton" Content="弹出/置空" Style="{StaticResource SmallButton}" Margin="0,0,10,0" Click="FloppyEject_Click" ToolTip="运行中弹出软盘并置空 floppy0"/>
+                                    <TextBlock Grid.Column="3" x:Name="FloppyPathText" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+
+                                <!-- USB 存储器（临时 U 盘） -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="USB 存储（临时 U 盘）" FontSize="12" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" x:Name="UsbStorageChangeButton" Content="挂载 VHD…" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="UsbStorageChange_Click" ToolTip="运行中临时将 VHD / VHDX / qcow2 / raw 磁盘映像挂载为 USB 存储设备（需要虚拟机启用 USB）"/>
+                                    <Button Grid.Column="2" x:Name="UsbStorageEjectButton" Content="拔出/置空" Style="{StaticResource SmallButton}" Margin="0,0,10,0" Click="UsbStorageEject_Click" ToolTip="运行中拔出并置空临时 USB 存储设备"/>
+                                    <TextBlock Grid.Column="3" x:Name="UsbStoragePathText" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+
+                                <!-- 临时 USB 设备 -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="临时 USB 设备" FontSize="12" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button x:Name="TempUsbKbdButton" Content="临时挂载 USB 键盘" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="TempUsbDevice_Click" ToolTip="运行中临时热插拔 QEMU 模拟 USB 设备（usb-kbd）"/>
+                                        <Button x:Name="TempUsbMouseButton" Content="临时挂载 USB 鼠标" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Click="TempUsbDevice_Click" ToolTip="运行中临时热插拔 QEMU 模拟 USB 设备（usb-mouse）"/>
+                                        <Button x:Name="TempUsbTabletButton" Content="临时挂载 USB 数位板" Style="{StaticResource SmallButton}" Click="TempUsbDevice_Click" ToolTip="运行中临时热插拔 QEMU 模拟 USB 设备（usb-tablet）"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
                         </Border>
 
                         <!-- 驱动器 -->
-                        <Grid Grid.Row="4">
+                        <Grid Grid.Row="5">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
@@ -224,7 +289,7 @@
                         </Grid>
 
                         <!-- 操作按钮 -->
-                        <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,14,0,0">
+                        <StackPanel Grid.Row="6" Orientation="Horizontal" Margin="0,14,0,0">
                             <Button x:Name="StartButton" Content="▶ 启动" Style="{StaticResource PrimaryButton}" Width="110" Click="Start_Click"/>
                             <Button x:Name="StopButton" Content="■ 停止" Style="{StaticResource DangerOutlineButton}" Width="100" Margin="10,0,0,0" Click="Stop_Click"/>
                             <Button Content="编辑配置" Margin="10,0,0,0" Click="Edit_Click"/>

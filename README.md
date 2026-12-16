@@ -52,6 +52,8 @@ NP21W 未在 `Runtime` 中找到 `bios.rom` 时会使用内置 BIOS；如需自�
 - 基本硬件：内存、CPU、TCG / WHPX 加速、传统 BIOS（`bios.bin`，适用于 Windows 2000/XP）或 32 位 UEFI（`OVMF-IA32.fd`）、标准 VGA 或 3dfx Voodoo3（`3k12sd.rom`）、SDL / GTK 显示、全屏、SDL / DirectSound / 无声、RTL8139 用户模式网卡、VT8237 MC'97 开关。
 - USB 与输入设备：可开关 VT8237 USB 控制器（`-usb`，关闭时使用 `-M kt600,usb=off`），并可选启用 USB 数位板（`-device usb-tablet`，默认启用，对应参考脚本）、USB 鼠标（`-device usb-mouse`）和 USB 键盘（`-device usb-kbd`）。
 - 存储：主硬盘（IDE #0）、第二硬盘（IDE #2）、光驱（IDE #1，支持 ISO / CUE / MDS 等自动识别）；通过 `Runtime\qemu-img.exe` 创建 qcow2 / VPC(VHD) / raw 映像。光驱始终以 `id=cd0` 挂载到 IDE #1，主界面支持运行中通过 HMP `change cd0 -f "..."` / `eject cd0` 实时切换与弹出光盘；未运行时修改会保存到 `vm.json`。
+- 运行时控制：主界面在虚拟机运行中提供硬重启（`system_reset`）、ACPI 重启（QEMU HMP 无独立 ACPI 重启命令，等价使用 `system_reset` 发送复位）、ACPI 关机（`system_powerdown`，向客户机发送电源按钮事件）、硬关机（`quit` 并强制结束 QEMU 进程）、发送 Ctrl+Alt+Del（`sendkey ctrl-alt-delete`）以及 Monitor 窗口（可直接输入任意 HMP 命令并查看输出，支持历史记录）。ACPI 关机/重启需要客户机系统支持 ACPI 并启用相应驱动。
+- 可移动设备与 USB 临时挂载（均不写入 `vm.json`，虚拟机停止后自动清除状态）：光驱 `cd0` 支持运行中切换/弹出；软驱 `floppy0` 支持运行中临时挂载、切换与弹出置空；虚拟机启用 USB 控制器时，可在运行中临时将 VHD / VHDX / qcow2 / raw / vmdk 映像挂载为 USB 存储设备（`drive_add` + `device_add usb-storage`，`id=ktusb` / `ktusbdisk`，已挂载时通过 `change ktusb -f` 热切换介质，拔出/置空使用 `device_del ktusbdisk`）；还可临时热插拔 QEMU 模拟的 USB 键盘（`usb-kbd`）、USB 鼠标（`usb-mouse`）和 USB 数位板（`usb-tablet`），已随配置启用的设备不会重复挂载。当前 `Runtime` 的 QEMU 构建未包含 `usb-host`（libusb），因此暂不支持宿主物理 USB 设备直通。
 - VT8237 内置 SATA：VT8237 南桥自带 VT6420 双口 SATA 控制器（`id=sata`，机器选项 `sata=on/off`），端口 `sata.0` / `sata.1` 各可挂载一块硬盘（`-drive if=none,id=vsataN,...` + `-device ide-hd,drive=vsataN,bus=sata.N`），对应参考脚本中 `data.vhd` 挂载到 `sata.0` 的方式。
 - 日期与时间（RTC）：`-rtc base=utc|localtime|<yyyy-MM-ddTHH:mm:ss>,clock=host|rt|vm,driftfix=slew|none`，支持使用宿主本地时间 / UTC，或指定客户机启动时的固定日期时间（例如 `2001-10-25 12:00:00`），并可选择时钟源与漂移修正。
 - ACPI 电池：`-device battery,charge=N,charging=on|off`，运行时可通过本机 HMP 监控口实时执行 `change battery on|off|0-100`，主界面会显示最新电量与充电状态。
@@ -63,7 +65,7 @@ NP21W 未在 `Runtime` 中找到 `bios.rom` 时会使用内置 BIOS；如需自�
 
 ### 非 ASCII 路径处理
 
-该 QEMU 分支在 Windows 上按 ANSI 代码页解析命令行参数，含中文的磁盘路径会打不开文件。管理器通过 `QemuAlias` 在 `<程序目录>\.aliases\<hash>\` 下为每台虚拟机创建纯 ASCII 的目录联接（junction），命令行只使用 ASCII 路径；虚拟机目录内的磁盘、以及名称或路径含非 ASCII 字符的外部映像文件均可正常使用。
+该 QEMU 分支在 Windows 上按 ANSI 代码页解析命令行参数，含中文的磁盘路径会打不开文件。管理器通过 `QemuAlias` 在 `<程序目录>\.aliases\<hash>\` 下为每台虚拟机创建纯 ASCII 的目录联接（junction），命令行只使用 ASCII 路径；虚拟机目录内的磁盘、以及名称或路径含非 ASCII 字符的外部映像文件均可正常使用。通过 HMP 监控口命令（`change`、`drive_add` 等）操作运行时介质时，含非 ASCII 字符、空格或逗号的路径也会自动转换成不含特殊字符的 ASCII 别名链接。
 
 ## 构建与发布
 

@@ -61,11 +61,51 @@ public static class QemuAlias
                 }
             }
 
-            // 文件本身在虚拟机目录之外，或文件名包含非 ASCII 字符：
+            return CreateFileAlias(full);
+        }
+
+        /// <summary>
+        /// 专用于 HMP 监控口命令的路径映射：HMP 的选项串以逗号分隔、以空格分隔参数，
+        /// 因此除非 ASCII 外，包含空格、逗号、引号等字符的路径也必须换成安全的别名路径。
+        /// </summary>
+        public string MapMonitor(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return "";
+            }
+
+            var full = Path.GetFullPath(path);
+            return IsMonitorSafe(full) ? full : CreateFileAlias(full);
+        }
+
+        private static bool IsMonitorSafe(string path)
+        {
+            if (!IsAscii(path))
+            {
+                return false;
+            }
+            foreach (var c in path)
+            {
+                if (c < 0x20 || c > 0x7E)
+                {
+                    return false;
+                }
+                if (c is ' ' or ',' or '"' or '\'' or ';')
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private string CreateFileAlias(string full)
+        {
             // 在别名目录中创建同卷硬链接（优先）或符号链接。
             // 运行时切换光盘等场景下，旧链接可能仍被 QEMU 占用，因此不覆盖已有链接，而是选择一个新的序号。
             var ext = Path.GetExtension(full);
-            if (!IsAscii(ext) || ext.Length > 12 || ext.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            if (!IsAscii(ext) || ext.Length > 12 || ext.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                !IsMonitorSafe(ext))
             {
                 ext = ".img";
             }
@@ -79,7 +119,7 @@ public static class QemuAlias
             if (!CreateLink(link, full, hardLink: true) && !CreateLink(link, full, hardLink: false))
             {
                 throw new InvalidOperationException(
-                    "QEMU 无法直接使用包含非 ASCII 字符的路径，且创建文件别名失败：" + full +
+                    "QEMU 无法直接使用该文件路径，且创建文件别名失败：" + full +
                     "\n请将磁盘映像放到虚拟机目录内，并使用英文文件名。");
             }
             return link;

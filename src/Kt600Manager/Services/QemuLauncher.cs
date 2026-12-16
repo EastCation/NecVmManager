@@ -616,17 +616,126 @@ public static class QemuLauncher
         value = value.Replace("(qemu)", "").Replace("\r\n", "\n").Replace('\r', '\n');
         var lines = value.Split('\n');
         var cmd = (command ?? "").Trim();
+        var repeatedFirst = cmd.Length > 0 ? new string(cmd[0], 2) : "";
         var result = new List<string>();
         foreach (var line in lines)
         {
-            if (!string.IsNullOrEmpty(cmd) && line.Contains(cmd, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(cmd))
             {
-                // 命令回显（逐字符重绘后连成一行），不属于实际输出
-                continue;
+                var trimmed = line.Trim();
+                // 命令回显（逐字符重绘后连成一行，以首字符重复开头）不属于实际输出；
+                // 不要误删包含命令词的正常输出（例如 help 的输出）。
+                if (trimmed == cmd ||
+                    (line.Contains(cmd, StringComparison.Ordinal) &&
+                     line.StartsWith(repeatedFirst, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
             }
             result.Add(line);
         }
         return string.Join("\n", result).Trim();
+    }
+
+    private static bool IsMonitorError(string response)
+    {
+        if (string.IsNullOrWhiteSpace(response))
+        {
+            return false;
+        }
+        return response.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
+               response.Contains("extraneous characters", StringComparison.OrdinalIgnoreCase) ||
+               response.Contains("unknown command", StringComparison.OrdinalIgnoreCase) ||
+               response.Contains("Try \"help", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 向监控口发送命令并检查错误响应。
+    /// </summary>
+    public static bool SendRuntimeCommand(RunningVm running, string command, out string error, int timeoutMs = 4000)
+    {
+        error = "";
+        if (running.Process.HasExited)
+        {
+            error = "虚拟机已停止。";
+            return false;
+        }
+        if (!SendMonitorCommand(running.MonitorPort, command, out var response, timeoutMs))
+        {
+            error = "无法连接 QEMU 监控口 127.0.0.1:" + running.MonitorPort + "。";
+            return false;
+        }
+        if (IsMonitorError(response))
+        {
+            error = string.IsNullOrWhiteSpace(response) ? "QEMU 返回错误。" : response;
+            return false;
+        }
+        return true;
+    }
+
+    private static string MapForMonitor(RunningVm running, string fullPath)
+    {
+        // 使用 ASCII 且不含空格/逗号的别名路径，HMP 命令中统一使用正斜杠避免转义问题
+        return QemuAlias.Prepare(running.Vm.Folder).MapMonitor(fullPath).Replace('\\', '/');
+    }
+
+    /// <summary>
+    /// 根据扩展名和文件头识别可移动介质/磁盘映像格式。
+    /// </summary>
+    public static string DetectMediaFormat(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        string? format = ext switch
+        {
+            ".vhd" or ".vpc" => "vpc",
+            ".vhdx" => "vhdx",
+            ".vmdk" => "vmdk",
+            ".qcow2" or ".qcow" => "qcow2",
+            ".raw" or ".img" or ".bin" or ".ima" or ".dsk" or ".flp" or ".iso" => "raw",
+            _ => null
+        };
+        if (format != null)
+        {
+            return format;
+        }
+
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var header = new byte[8];
+            var read = fs.Read(header, 0, header.Length);
+            if (read >= 4 && header[0] == (byte)'Q' && header[1] == (byte)'F' &&
+                header[2] == (byte)'I' && header[3] == 0xFB)
+            {
+                return "qcow2";
+            }
+            if (read >= 8 && Encoding.ASCII.GetString(header, 0, 8) == "vhdxfile")
+            {
+                return "vhdx";
+            }
+            if (read >= 4 && Encoding.ASCII.GetString(header, 0, 4) == "KDMV")
+            {
+                return "vmdk";
+            }
+            if (read >= 2 && header[0] == (byte)'#' && header[1] == (byte)' ')
+            {
+                return "vmdk";
+            }
+            if (fs.Length >= 512)
+            {
+                fs.Seek(-512, SeekOrigin.End);
+                var tail = new byte[8];
+                if (fs.Read(tail, 0, 8) == 8 && Encoding.ASCII.GetString(tail) == "conectix")
+                {
+                    return "vpc";
+                }
+            }
+        }
+        catch
+        {
+            // 无法读取文件头时按 raw 处理
+        }
+        return "raw";
     }
 
     /// <summary>
@@ -651,8 +760,7 @@ public static class QemuLauncher
         string mapped;
         try
         {
-            // 使用 ASCII 别名路径，HMP 命令中统一使用正斜杠避免转义问题
-            mapped = QemuAlias.Prepare(running.Vm.Folder).Map(full).Replace('\\', '/');
+            mapped = MapForMonitor(running, full);
         }
         catch (Exception ex)
         {
@@ -662,28 +770,179 @@ public static class QemuLauncher
 
         var safePath = mapped.Replace("\"", "");
         var command = $"change cd0 -f \"{safePath}\"";
-        if (!SendMonitorCommand(running.MonitorPort, command, out var response))
+        return SendRuntimeCommand(running, command, out error);
+    }
+
+    public static bool EjectCdrom(RunningVm running, out string error) =>
+        SendRuntimeCommand(running, "eject cd0", out error);
+
+    /// <summary>硬重启 / ACPI 复位（QEMU system_reset）。</summary>
+    public static bool ResetSystem(RunningVm running, out string error) =>
+        SendRuntimeCommand(running, "system_reset", out error);
+
+    /// <summary>ACPI 关机（向客户机发送 ACPI 电源按钮事件）。</summary>
+    public static bool AcpiPowerDown(RunningVm running, out string error) =>
+        SendRuntimeCommand(running, "system_powerdown", out error);
+
+    /// <summary>发送 Ctrl+Alt+Del（HMP sendkey ctrl-alt-delete）。</summary>
+    public static bool SendCtrlAltDel(RunningVm running, out string error) =>
+        SendRuntimeCommand(running, "sendkey ctrl-alt-delete", out error);
+
+    /// <summary>
+    /// 运行中临时切换/弹出软驱 floppy0。传入空路径等同于弹出（置空）。
+    /// </summary>
+    public static bool ChangeFloppy(RunningVm running, string? imagePath, out string error)
+    {
+        error = "";
+        if (string.IsNullOrWhiteSpace(imagePath))
         {
-            error = "无法连接 QEMU 监控口 127.0.0.1:" + running.MonitorPort + "。";
+            return EjectFloppy(running, out error);
+        }
+
+        var full = Path.GetFullPath(imagePath.Trim().Trim('"'));
+        if (!File.Exists(full))
+        {
+            error = "软盘映像不存在：" + full;
             return false;
         }
-        if (response.Contains("Error", StringComparison.OrdinalIgnoreCase))
+
+        string mapped;
+        try
         {
-            error = response;
+            mapped = MapForMonitor(running, full);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+
+        var format = DetectMediaFormat(full);
+        var safePath = mapped.Replace("\"", "");
+        return SendRuntimeCommand(running, $"change floppy0 -f \"{safePath}\" {format}", out error);
+    }
+
+    public static bool EjectFloppy(RunningVm running, out string error) =>
+        SendRuntimeCommand(running, "eject floppy0", out error);
+
+    public const string TempUsbBlockId = "ktusb";
+    public const string TempUsbDeviceId = "ktusbdisk";
+
+    /// <summary>
+    /// 运行中临时挂载或切换 USB 存储器（U 盘）映像。
+    /// 首次挂载使用 drive_add + device_add usb-storage，已挂载时使用 change 热切换介质。
+    /// </summary>
+    public static bool MountUsbStorage(RunningVm running, string imagePath, bool alreadyMounted, out string error)
+    {
+        error = "";
+        var full = Path.GetFullPath(imagePath.Trim().Trim('"'));
+        if (!File.Exists(full))
+        {
+            error = "磁盘映像不存在：" + full;
+            return false;
+        }
+
+        string mapped;
+        try
+        {
+            mapped = MapForMonitor(running, full);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+
+        var format = DetectMediaFormat(full);
+        if (alreadyMounted)
+        {
+            return SendRuntimeCommand(running, $"change {TempUsbBlockId} -f \"{mapped}\" {format}", out error);
+        }
+
+        if (!SendRuntimeCommand(running,
+                $"drive_add 0 if=none,id={TempUsbBlockId},file={mapped},format={format}", out error))
+        {
+            return false;
+        }
+
+        var addDevice = $"device_add usb-storage,drive={TempUsbBlockId},id={TempUsbDeviceId},removable=on";
+        if (!SendRuntimeCommand(running, addDevice, out error))
+        {
+            // 清理已添加的块后端，避免下次挂载时 ID 冲突
+            SendMonitorCommand(running.MonitorPort, $"drive_del {TempUsbBlockId}", out _);
             return false;
         }
         return true;
     }
 
-    public static bool EjectCdrom(RunningVm running, out string error)
+    /// <summary>
+    /// 运行中拔出/置空临时 USB 存储设备。
+    /// 设备移除后 QEMU 会自动释放其块后端。
+    /// </summary>
+    public static bool EjectUsbStorage(RunningVm running, out string error)
     {
         error = "";
-        if (!SendMonitorCommand(running.MonitorPort, "eject cd0", out var response))
+        if (running.Process.HasExited)
+        {
+            error = "虚拟机已停止。";
+            return false;
+        }
+        if (!SendMonitorCommand(running.MonitorPort, $"device_del {TempUsbDeviceId}", out var response))
         {
             error = "无法连接 QEMU 监控口 127.0.0.1:" + running.MonitorPort + "。";
             return false;
         }
-        if (response.Contains("Error", StringComparison.OrdinalIgnoreCase))
+        if (IsMonitorError(response) && !response.Contains("not found", StringComparison.OrdinalIgnoreCase))
+        {
+            error = response;
+            return false;
+        }
+
+        // 等待块后端释放，确保之后可以立即重新挂载
+        for (var i = 0; i < 20; i++)
+        {
+            if (!SendMonitorCommand(running.MonitorPort, "info block", out var info) ||
+                !info.Contains(TempUsbBlockId, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+            Thread.Sleep(75);
+        }
+        return true;
+    }
+
+    public static bool AddTempUsbDevice(RunningVm running, string kind, out string error)
+    {
+        error = "";
+        var driver = kind switch
+        {
+            "kbd" => "usb-kbd",
+            "mouse" => "usb-mouse",
+            "tablet" => "usb-tablet",
+            _ => ""
+        };
+        if (string.IsNullOrEmpty(driver))
+        {
+            error = "未知的 USB 设备类型：" + kind;
+            return false;
+        }
+        return SendRuntimeCommand(running, $"device_add {driver},id=kt{kind}", out error);
+    }
+
+    public static bool RemoveTempUsbDevice(RunningVm running, string kind, out string error)
+    {
+        error = "";
+        if (running.Process.HasExited)
+        {
+            error = "虚拟机已停止。";
+            return false;
+        }
+        if (!SendMonitorCommand(running.MonitorPort, $"device_del kt{kind}", out var response))
+        {
+            error = "无法连接 QEMU 监控口 127.0.0.1:" + running.MonitorPort + "。";
+            return false;
+        }
+        if (IsMonitorError(response) && !response.Contains("not found", StringComparison.OrdinalIgnoreCase))
         {
             error = response;
             return false;

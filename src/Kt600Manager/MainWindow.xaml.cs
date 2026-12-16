@@ -31,7 +31,14 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _stopping = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _batteryRuntimeText = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _cdRuntimePath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _floppyRuntimePath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _usbStoragePath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> _tempUsbDevices = new(StringComparer.OrdinalIgnoreCase);
+    private MonitorWindow? _monitorWindow;
+    private string _monitorKey = "";
     private bool _loaded;
+
+    private delegate bool RuntimeAction(RunningVm running, out string error);
 
     public MainWindow()
     {
@@ -60,6 +67,15 @@ public partial class MainWindow : Window
 
     private string KeyOf(Kt600Vm vm) => Path.GetFullPath(vm.Folder);
 
+    private void ClearRuntimeState(string key)
+    {
+        _batteryRuntimeText.Remove(key);
+        _cdRuntimePath.Remove(key);
+        _floppyRuntimePath.Remove(key);
+        _usbStoragePath.Remove(key);
+        _tempUsbDevices.Remove(key);
+    }
+
     private static string ShortRtcDateTime(string? value)
     {
         var text = (value ?? "").Replace('T', ' ').Trim();
@@ -83,7 +99,11 @@ public partial class MainWindow : Window
             if (_running[key].Process.HasExited)
             {
                 _running.Remove(key);
-                _cdRuntimePath.Remove(key);
+                ClearRuntimeState(key);
+                if (string.Equals(_monitorKey, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    _monitorWindow?.NotifyStopped();
+                }
             }
         }
 
@@ -130,7 +150,8 @@ public partial class MainWindow : Window
 
         var vm = item.Vm;
         var key = KeyOf(vm);
-        var running = _running.ContainsKey(key) && !_running[key].Process.HasExited;
+        _running.TryGetValue(key, out var runningEntry);
+        var running = runningEntry != null && !runningEntry.Process.HasExited;
 
         DetailName.Text = vm.Name;
         DetailFolder.Text = vm.Folder;
@@ -188,20 +209,70 @@ public partial class MainWindow : Window
         BatteryChargingBox.IsEnabled = running && vm.BatteryEnabled;
         BatteryApplyButton.IsEnabled = running && vm.BatteryEnabled;
 
-        // 光驱：运行中可通过 HMP change/eject 实时切换，未运行时修改保存到配置
+        // 运行时控制
+        HardResetButton.IsEnabled = running;
+        AcpiRebootButton.IsEnabled = running;
+        AcpiPowerDownButton.IsEnabled = running;
+        HardPowerOffButton.IsEnabled = running;
+        SendCadButton.IsEnabled = running;
+        MonitorButton.IsEnabled = running;
+        RuntimeControlStateText.Text = running && runningEntry != null
+            ? $"运行中 · 监控口 127.0.0.1:{runningEntry.MonitorPort}"
+            : "启动后可用";
+
+        // 可移动设备与 USB：运行中通过 HMP change/eject/drive_add/device_add 热操作，不写入配置
         var liveCd = _cdRuntimePath.TryGetValue(key, out var runtimeCd) ? runtimeCd : vm.Cdrom;
-        CdStateText.Text = running
-            ? "运行中 · 可实时切换 / 弹出"
-            : "未运行 · 修改将保存到启动配置";
+        RemovableStateText.Text = running
+            ? "运行中 · 可实时切换 / 置空"
+            : "未运行 · 仅光驱修改会保存到配置";
         CdPathText.Text = string.IsNullOrWhiteSpace(liveCd) ? "未插入光盘" : liveCd;
         CdPathText.ToolTip = string.IsNullOrWhiteSpace(liveCd) ? null : liveCd;
         CdChangeButton.IsEnabled = true;
         CdEjectButton.IsEnabled = !string.IsNullOrWhiteSpace(liveCd);
 
+        var liveFloppy = _floppyRuntimePath.TryGetValue(key, out var runtimeFloppy) ? runtimeFloppy : "";
+        FloppyChangeButton.IsEnabled = running;
+        FloppyEjectButton.IsEnabled = running && !string.IsNullOrWhiteSpace(liveFloppy);
+        FloppyPathText.Text = !running
+            ? "启动后可临时挂载"
+            : string.IsNullOrWhiteSpace(liveFloppy) ? "未挂载（临时）" : liveFloppy;
+        FloppyPathText.ToolTip = string.IsNullOrWhiteSpace(liveFloppy) ? null : liveFloppy;
+
+        var liveUsb = _usbStoragePath.TryGetValue(key, out var runtimeUsb) ? runtimeUsb : "";
+        var usbAvailable = running && vm.UsbEnabled;
+        UsbStorageChangeButton.Content = string.IsNullOrWhiteSpace(liveUsb) ? "挂载 VHD…" : "切换 VHD…";
+        UsbStorageChangeButton.IsEnabled = usbAvailable;
+        UsbStorageEjectButton.IsEnabled = usbAvailable && !string.IsNullOrWhiteSpace(liveUsb);
+        if (!vm.UsbEnabled)
+        {
+            UsbStoragePathText.Text = "未启用 USB 控制器（请在编辑配置中启用并重新启动）";
+        }
+        else if (!running)
+        {
+            UsbStoragePathText.Text = "启动后可临时挂载（需要启用 USB）";
+        }
+        else
+        {
+            UsbStoragePathText.Text = string.IsNullOrWhiteSpace(liveUsb) ? "未挂载 USB 存储设备" : liveUsb;
+        }
+        UsbStoragePathText.ToolTip = string.IsNullOrWhiteSpace(liveUsb) ? null : liveUsb;
+        UsbStorageChangeButton.ToolTip = usbAvailable
+            ? "运行中临时将 VHD / VHDX / qcow2 / raw 磁盘映像挂载为 USB 存储设备"
+            : vm.UsbEnabled ? "启动虚拟机后可用（不保存到配置）" : "需要虚拟机启用 USB 控制器";
+
+        _tempUsbDevices.TryGetValue(key, out var tempUsb);
+        UpdateTempUsbButton(TempUsbKbdButton, "kbd", "USB 键盘", vm.UsbKeyboard, running, vm.UsbEnabled, tempUsb);
+        UpdateTempUsbButton(TempUsbMouseButton, "mouse", "USB 鼠标", vm.UsbMouse, running, vm.UsbEnabled, tempUsb);
+        UpdateTempUsbButton(TempUsbTabletButton, "tablet", "USB 数位板", vm.UsbTablet, running, vm.UsbEnabled, tempUsb);
+
         _driveRows.Clear();
         AddDiskRow("主硬盘 (IDE #0)", vm.Hdd1, vm.Hdd1Format, isCd: false);
         AddDiskRow("第二硬盘 (IDE #2)", vm.Hdd2, vm.Hdd2Format, isCd: false);
         AddDiskRow("光驱 (IDE #1)", liveCd, "", isCd: true);
+        if (!string.IsNullOrWhiteSpace(liveUsb))
+        {
+            AddDiskRow("USB 存储（临时）", liveUsb, QemuLauncher.DetectMediaFormat(liveUsb), isCd: false);
+        }
         vm.EnsureVtSataSlots();
         if (vm.VtSataEnabled)
         {
@@ -221,6 +292,36 @@ public partial class MainWindow : Window
 
         StartButton.IsEnabled = !running;
         StopButton.IsEnabled = running;
+    }
+
+    private static void UpdateTempUsbButton(Button button, string kind, string label, bool configEnabled,
+        bool running, bool usbEnabled, HashSet<string>? attached)
+    {
+        if (configEnabled)
+        {
+            button.Content = $"{label}（配置已启用）";
+            button.IsEnabled = false;
+            button.ToolTip = "该设备已随启动配置启用，无需临时挂载";
+            return;
+        }
+        if (!running)
+        {
+            button.Content = $"临时挂载 {label}";
+            button.IsEnabled = false;
+            button.ToolTip = "启动虚拟机后可用";
+            return;
+        }
+        if (!usbEnabled)
+        {
+            button.Content = $"临时挂载 {label}";
+            button.IsEnabled = false;
+            button.ToolTip = "需要虚拟机启用 USB 控制器（请在编辑配置中启用并重新启动）";
+            return;
+        }
+        var isAttached = attached != null && attached.Contains(kind);
+        button.Content = isAttached ? $"卸载 {label}" : $"临时挂载 {label}";
+        button.IsEnabled = true;
+        button.ToolTip = isAttached ? $"运行中卸载临时 {label}" : $"运行中临时热插拔 QEMU 模拟 {label}";
     }
 
     private void AddDiskRow(string label, string path, string format, bool isCd)
@@ -427,8 +528,7 @@ public partial class MainWindow : Window
 
         var startTime = DateTime.Now;
         _running[key] = running;
-        _batteryRuntimeText.Remove(key);
-        _cdRuntimePath.Remove(key);
+        ClearRuntimeState(key);
         _stopping.Remove(key);
 
         // Process.Exited 在线程池线程触发，必须切回 UI 线程再更新界面
@@ -456,8 +556,11 @@ public partial class MainWindow : Window
         }
         _running.Remove(key);
         var intentional = _stopping.Remove(key);
-        _batteryRuntimeText.Remove(key);
-        _cdRuntimePath.Remove(key);
+        ClearRuntimeState(key);
+        if (string.Equals(_monitorKey, key, StringComparison.OrdinalIgnoreCase))
+        {
+            _monitorWindow?.NotifyStopped();
+        }
 
         try
         {
@@ -529,8 +632,11 @@ public partial class MainWindow : Window
         {
             _running.Remove(key);
             _stopping.Remove(key);
-            _batteryRuntimeText.Remove(key);
-            _cdRuntimePath.Remove(key);
+            ClearRuntimeState(key);
+            if (string.Equals(_monitorKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _monitorWindow?.NotifyStopped();
+            }
             try
             {
                 running.LogWriter?.Dispose();
@@ -726,6 +832,475 @@ public partial class MainWindow : Window
             RefreshList(vm.Folder);
             SetStatus($"已弹出虚拟机“{vm.Name}”的光盘（已清空配置）。");
         }
+    }
+
+    private RunningVm? GetRunningSelected(out VmItem? item, out string key)
+    {
+        item = SelectedItem;
+        key = "";
+        if (item == null)
+        {
+            return null;
+        }
+        key = KeyOf(item.Vm);
+        if (!_running.TryGetValue(key, out var running) || running.Process.HasExited)
+        {
+            if (_running.Remove(key))
+            {
+                ClearRuntimeState(key);
+            }
+            UpdateDetail();
+            MessageBox.Show(this, "虚拟机未在运行，无法执行该操作。", AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            return null;
+        }
+        return running;
+    }
+
+    private void ShowRuntimeError(string title, string error)
+    {
+        MessageBox.Show(this, title + "：\n\n" + error, AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void RunRuntimeAction(RunningVm running, RuntimeAction action, string successText, string failureTitle)
+    {
+        bool ok;
+        string error;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            ok = action(running, out error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        if (!ok)
+        {
+            ShowRuntimeError(failureTitle, error);
+            return;
+        }
+        SetStatus(successText);
+    }
+
+    private static void SetDialogInitialDirectory(OpenFileDialog dialog, string? currentFile, string vmFolder)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(currentFile) && File.Exists(currentFile))
+            {
+                dialog.InitialDirectory = Path.GetDirectoryName(currentFile);
+            }
+            else if (Directory.Exists(vmFolder))
+            {
+                dialog.InitialDirectory = vmFolder;
+            }
+            else if (Directory.Exists(AppPaths.RuntimeDir))
+            {
+                dialog.InitialDirectory = AppPaths.RuntimeDir;
+            }
+        }
+        catch
+        {
+            // 初始目录设置失败不影响选择文件
+        }
+    }
+
+    private void HardReset_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out _);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        if (MessageBox.Show(this,
+                $"确定要硬重启虚拟机“{item.Vm.Name}”吗？\n\n未保存的数据可能丢失。",
+                AppPaths.ManagerTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+        RunRuntimeAction(running, QemuLauncher.ResetSystem,
+            $"已向虚拟机“{item.Vm.Name}”发送硬重启请求（system_reset）。", "硬重启失败");
+    }
+
+    private void AcpiReboot_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out _);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        if (MessageBox.Show(this,
+                $"确定要重启虚拟机“{item.Vm.Name}”吗？\n\n未保存的数据可能丢失。",
+                AppPaths.ManagerTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+        // QEMU HMP 没有单独的 ACPI 重启命令，使用 system_reset 发送系统复位脉冲
+        RunRuntimeAction(running, QemuLauncher.ResetSystem,
+            $"已向虚拟机“{item.Vm.Name}”发送重启请求（system_reset）。", "重启失败");
+    }
+
+    private void AcpiPowerDown_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out _);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        RunRuntimeAction(running, QemuLauncher.AcpiPowerDown,
+            $"已向虚拟机“{item.Vm.Name}”发送 ACPI 关机请求（system_powerdown），请等待客户机响应。", "ACPI 关机失败");
+    }
+
+    private void HardPowerOff_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out var key);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        if (MessageBox.Show(this,
+                $"确定要硬关机（强制结束 QEMU 进程）虚拟机“{item.Vm.Name}”吗？\n\n" +
+                "未保存的数据可能丢失。\n如需让客户机正常关机，请使用“ACPI 关机”。",
+                AppPaths.ManagerTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _stopping.Add(key);
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            QemuLauncher.RequestStop(running, gracefulWaitMs: 1500);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+
+        if (running.Process.HasExited)
+        {
+            _running.Remove(key);
+            _stopping.Remove(key);
+            ClearRuntimeState(key);
+            if (string.Equals(_monitorKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _monitorWindow?.NotifyStopped();
+            }
+            try
+            {
+                running.LogWriter?.Dispose();
+                running.LogWriter = null;
+            }
+            catch
+            {
+                // 忽略
+            }
+            item.SetRunning(false);
+            UpdateDetail();
+            SetStatus($"已硬关机虚拟机“{item.Vm.Name}”。");
+        }
+        else
+        {
+            _stopping.Remove(key);
+            ShowRuntimeError("硬关机失败", "未能终止 QEMU 进程，请稍后重试或手动结束进程。");
+        }
+    }
+
+    private void SendCad_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out _);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        RunRuntimeAction(running, QemuLauncher.SendCtrlAltDel,
+            $"已向虚拟机“{item.Vm.Name}”发送 Ctrl+Alt+Del。", "发送 Ctrl+Alt+Del 失败");
+    }
+
+    private void OpenMonitor_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out _, out var key);
+        if (running == null)
+        {
+            return;
+        }
+        if (_monitorWindow != null)
+        {
+            if (string.Equals(_monitorKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _monitorWindow.Activate();
+                return;
+            }
+            try
+            {
+                _monitorWindow.Close();
+            }
+            catch
+            {
+                // 忽略
+            }
+            _monitorWindow = null;
+            _monitorKey = "";
+        }
+
+        var window = new MonitorWindow(running) { Owner = this };
+        _monitorWindow = window;
+        _monitorKey = key;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_monitorWindow, window))
+            {
+                _monitorWindow = null;
+                _monitorKey = "";
+            }
+        };
+        window.Show();
+    }
+
+    private void FloppyChange_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out var key);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        var current = _floppyRuntimePath.TryGetValue(key, out var live) ? live : "";
+        var dialog = new OpenFileDialog
+        {
+            Title = "选择软盘映像（临时挂载）",
+            Filter = "软盘映像|*.img;*.ima;*.dsk;*.flp;*.raw;*.bin|所有文件|*.*",
+            CheckFileExists = true
+        };
+        SetDialogInitialDirectory(dialog, current, item.Vm.Folder);
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var fullPath = Path.GetFullPath(dialog.FileName);
+        bool ok;
+        string error;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            ok = QemuLauncher.ChangeFloppy(running, fullPath, out error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        if (!ok)
+        {
+            ShowRuntimeError("切换软盘失败", error);
+            return;
+        }
+        _floppyRuntimePath[key] = fullPath;
+        UpdateDetail();
+        SetStatus($"已临时挂载软盘：{fullPath}（不保存到配置）");
+    }
+
+    private void FloppyEject_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out var key);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        bool ok;
+        string error;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            ok = QemuLauncher.EjectFloppy(running, out error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        if (!ok)
+        {
+            ShowRuntimeError("弹出软盘失败", error);
+            return;
+        }
+        _floppyRuntimePath[key] = "";
+        UpdateDetail();
+        SetStatus($"已弹出虚拟机“{item.Vm.Name}”的软盘并置空 floppy0（不保存到配置）。");
+    }
+
+    private void UsbStorageChange_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out var key);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        var vm = item.Vm;
+        if (!vm.UsbEnabled)
+        {
+            MessageBox.Show(this, "该虚拟机未启用 USB 控制器，请先在“编辑配置”中启用 USB 并重新启动。",
+                AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var current = _usbStoragePath.TryGetValue(key, out var live) ? live : "";
+        var alreadyMounted = !string.IsNullOrWhiteSpace(current);
+        var dialog = new OpenFileDialog
+        {
+            Title = alreadyMounted ? "切换 USB 存储设备映像" : "选择要临时挂载为 USB 存储设备的磁盘映像",
+            Filter = "虚拟磁盘映像|*.vhd;*.vhdx;*.vpc;*.qcow2;*.qcow;*.raw;*.img;*.bin;*.vmdk|所有文件|*.*",
+            CheckFileExists = true
+        };
+        SetDialogInitialDirectory(dialog, current, vm.Folder);
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var fullPath = Path.GetFullPath(dialog.FileName);
+        bool ok;
+        string error;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            ok = QemuLauncher.MountUsbStorage(running, fullPath, alreadyMounted, out error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        if (!ok)
+        {
+            ShowRuntimeError(alreadyMounted ? "切换 USB 存储设备失败" : "挂载 USB 存储设备失败", error);
+            return;
+        }
+        _usbStoragePath[key] = fullPath;
+        UpdateDetail();
+        SetStatus(alreadyMounted
+            ? $"已切换临时 USB 存储设备介质：{fullPath}"
+            : $"已临时挂载 USB 存储设备：{fullPath}（客户机中应识别为可移动磁盘）");
+    }
+
+    private void UsbStorageEject_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out var key);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        if (!item.Vm.UsbEnabled)
+        {
+            MessageBox.Show(this, "该虚拟机未启用 USB 控制器。",
+                AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        bool ok;
+        string error;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            ok = QemuLauncher.EjectUsbStorage(running, out error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        if (!ok)
+        {
+            ShowRuntimeError("拔出 USB 存储设备失败", error);
+            return;
+        }
+        _usbStoragePath.Remove(key);
+        UpdateDetail();
+        SetStatus($"已拔出/置空虚拟机“{item.Vm.Name}”的临时 USB 存储设备（不保存到配置）。");
+    }
+
+    private void TempUsbDevice_Click(object sender, RoutedEventArgs e)
+    {
+        var running = GetRunningSelected(out var item, out var key);
+        if (running == null || item == null)
+        {
+            return;
+        }
+        var vm = item.Vm;
+        if (!vm.UsbEnabled)
+        {
+            MessageBox.Show(this, "该虚拟机未启用 USB 控制器，请先在“编辑配置”中启用 USB 并重新启动。",
+                AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        string kind;
+        string label;
+        bool configEnabled;
+        if (ReferenceEquals(sender, TempUsbKbdButton))
+        {
+            kind = "kbd";
+            label = "USB 键盘";
+            configEnabled = vm.UsbKeyboard;
+        }
+        else if (ReferenceEquals(sender, TempUsbMouseButton))
+        {
+            kind = "mouse";
+            label = "USB 鼠标";
+            configEnabled = vm.UsbMouse;
+        }
+        else if (ReferenceEquals(sender, TempUsbTabletButton))
+        {
+            kind = "tablet";
+            label = "USB 数位板";
+            configEnabled = vm.UsbTablet;
+        }
+        else
+        {
+            return;
+        }
+        if (configEnabled)
+        {
+            return;
+        }
+
+        if (!_tempUsbDevices.TryGetValue(key, out var attached))
+        {
+            attached = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _tempUsbDevices[key] = attached;
+        }
+        var isAttached = attached.Contains(kind);
+        bool ok;
+        string error;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            if (isAttached)
+            {
+                ok = QemuLauncher.RemoveTempUsbDevice(running, kind, out error);
+            }
+            else
+            {
+                ok = QemuLauncher.AddTempUsbDevice(running, kind, out error);
+            }
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        if (!ok)
+        {
+            ShowRuntimeError(isAttached ? $"卸载 {label} 失败" : $"临时挂载 {label} 失败", error);
+            return;
+        }
+
+        if (isAttached)
+        {
+            attached.Remove(kind);
+        }
+        else
+        {
+            attached.Add(kind);
+        }
+        UpdateDetail();
+        SetStatus(isAttached
+            ? $"已卸载临时 {label}（不保存到配置）。"
+            : $"已临时挂载 {label}（不保存到配置）。");
     }
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
