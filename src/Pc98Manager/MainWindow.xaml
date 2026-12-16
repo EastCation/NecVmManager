@@ -123,6 +123,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="机型" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
@@ -141,6 +142,10 @@
                                     <TextBlock x:Name="SummarySound" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
+                                    <TextBlock Text="显示" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
+                                    <TextBlock x:Name="SummaryGraphics" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="5">
                                     <TextBlock Text="加速" FontSize="11" Foreground="{StaticResource SubtleTextBrush}"/>
                                     <TextBlock x:Name="SummaryAccel" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>

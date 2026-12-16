@@ -13,6 +13,7 @@ public partial class EditVmWindow : Window
     private sealed record Option(string Value, string Label);
 
     private const string HddFilter = "PC-98 硬盘映像|*.nhd;*.hdi;*.thd;*.hdd;*.hdn;*.hds;*.vhd;*.vhdx;*.img|所有文件|*.*";
+    private const string DefaultVramWait = "01 01 06 01 08 01";
 
     private sealed class DriveRow
     {
@@ -44,30 +45,20 @@ public partial class EditVmWindow : Window
             : "保存后，下次启动时会重新生成 vm.np2cfg。";
 
         ModelBox.ItemsSource = Np21Config.ModelOptions.Select(o => new Option(o.Value, o.Label)).ToList();
-        ModelBox.SelectedValue = vm.Model;
-
         SoundBox.ItemsSource = Np21Config.SoundBoardOptions.Select(o => new Option(o.Value, o.Label)).ToList();
-        SoundBox.SelectedValue = NormalizeSound(vm.SoundBoard);
-
         AcceleratorBox.ItemsSource = Np21Config.AcceleratorOptions.Select(o => new Option(o.Value, o.Label)).ToList();
-        AcceleratorBox.SelectedValue = Pc98Vm.NormalizeAccelerator(vm.Accelerator);
+        Gd5430TypeBox.ItemsSource = Np21Config.Gd5430TypeOptions.Select(o => new Option(o.Value, o.Label)).ToList();
+        GrcgEgcBox.ItemsSource = Np21Config.GrcgEgcOptions.Select(o => new Option(o.Value, o.Label)).ToList();
+        FpuTypeBox.ItemsSource = Np21Config.FpuTypeOptions.Select(o => new Option(o.Value, o.Label)).ToList();
+        DspClockBox.ItemsSource = Np21Config.DspClockOptions.Select(o => new Option(o.Value, o.Label)).ToList();
 
         ClockBox.ItemsSource = new[] { "8", "10", "16", "20", "25", "32", "40" };
         MemoryBox.ItemsSource = new[] { "1", "2", "4", "8", "13", "16", "32", "64", "128", "230" };
         RateBox.ItemsSource = new[] { "11025", "22050", "44100", "48000", "96000" };
-
-        NameBox.Text = vm.Name;
-        ClockBox.Text = vm.ClockMultiple.ToString();
-        MemoryBox.Text = vm.MemoryMb.ToString();
-        RateBox.Text = vm.SampleRate.ToString();
-        FullscreenBox.IsChecked = vm.Fullscreen;
-        Pc9821IoBox.IsChecked = vm.UsePc9821Io;
-        Lgy98Box.IsChecked = vm.UseLgy98;
-        Lgy98IoBox.Text = string.IsNullOrWhiteSpace(vm.Lgy98Io) ? "10D0" : vm.Lgy98Io;
-        Lgy98IrqBox.Text = string.IsNullOrWhiteSpace(vm.Lgy98Irq) ? "5" : vm.Lgy98Irq;
-        Lgy98MacBox.Text = Np21Config.NormalizeMac(vm.Lgy98Mac);
+        BeepVolumeBox.ItemsSource = new[] { "0", "1", "2", "3" };
 
         BuildDriveRows();
+        LoadFromVm();
         LoadDrives();
     }
 
@@ -81,6 +72,77 @@ public partial class EditVmWindow : Window
         return int.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out var v)
             ? (v & 0xff).ToString("x2")
             : "04";
+    }
+
+    private static void EnsureSelected(ComboBox box, string value, string customFormat)
+    {
+        box.SelectedValue = value;
+        if (box.SelectedValue == null && box.ItemsSource is List<Option> options)
+        {
+            options.Add(new Option(value, string.Format(customFormat, value)));
+            box.SelectedValue = value;
+        }
+    }
+
+    private void LoadFromVm()
+    {
+        var vm = _vm;
+        NameBox.Text = vm.Name;
+        EnsureSelected(ModelBox, string.IsNullOrWhiteSpace(vm.Model) ? "VX" : vm.Model.Trim(), "{0}");
+        ClockBox.Text = Math.Clamp(vm.ClockMultiple, 1, 100).ToString();
+        MemoryBox.Text = Math.Clamp(vm.MemoryMb, 1, 230).ToString();
+        RateBox.Text = Math.Clamp(vm.SampleRate, 8000, 192000).ToString();
+        FullscreenBox.IsChecked = vm.Fullscreen;
+        EnsureSelected(AcceleratorBox, Pc98Vm.NormalizeAccelerator(vm.Accelerator), "{0}");
+        Pc9821IoBox.IsChecked = vm.UsePc9821Io;
+
+        UseGd5430Box.IsChecked = vm.UseGd5430;
+        var gdType = Math.Clamp(vm.Gd5430Type, 0, 65535).ToString();
+        EnsureSelected(Gd5430TypeBox, gdType, "自定义类型（{0}）");
+        FakeCursorBox.IsChecked = vm.Gd5430FakeCursor;
+        Color16Box.IsChecked = vm.Color16;
+        EnsureSelected(GrcgEgcBox, Math.Clamp(vm.GrcgEgc, 0, 3).ToString(), "自定义（{0}）");
+        PegcBox.IsChecked = vm.UsePegcPlane;
+        GdcOverBox.IsChecked = vm.GdcOver80;
+        DispSyncBox.IsChecked = vm.DispSync;
+        TextScanBox.IsChecked = vm.TextScan;
+        EnsureSelected(DspClockBox, Math.Clamp(vm.DspClock, 0, 3).ToString(), "自定义（{0}）");
+        VramWaitBox.Text = Np21Config.NormalizeByteList(vm.VramWait, 6, DefaultVramWait);
+
+        EnsureSelected(SoundBox, NormalizeSound(vm.SoundBoard), "自定义声卡（{0}）");
+        BeepVolumeBox.Text = Math.Clamp(vm.BeepVolume, 0, 3).ToString();
+        LatencyBox.Text = Math.Clamp(vm.LatencyMs, 0, 10000).ToString();
+        FmgenBox.IsChecked = vm.UseFmgen;
+        Fmgen55kBox.IsChecked = vm.Fmgen55k;
+        FmgenTapsBox.Text = Math.Clamp(vm.FmgenTaps, 0, 255).ToString();
+        Mpu98Box.IsChecked = vm.UseMpu98;
+        Mpu98OptionBox.Text = Np21Config.TryNormalizeHexByte(vm.Mpu98Option, out var mpuOption) ? mpuOption : "82";
+
+        ItfWorkBox.IsChecked = vm.ItfWork;
+        TimerFixBox.IsChecked = vm.TimerFix;
+        WinNtFixBox.IsChecked = vm.WinNtFix;
+        ConstTscBox.IsChecked = vm.ConstTsc;
+        AsyncCpuBox.IsChecked = vm.AsyncCpu;
+        CpuSpeedBox.Text = Math.Clamp(vm.CpuSpeed, 1, 10000).ToString();
+        EnsureSelected(FpuTypeBox, Math.Clamp(vm.FpuType, 0, 255).ToString(), "自定义 FPU 类型（{0}）");
+        CpuFeatureBox.Text = Np21Config.TryNormalizeHexToken(vm.CpuFeature, out var feature) ? feature : "3888113";
+        CpuFamilyBox.Text = Math.Clamp(vm.CpuFamily, 0, 255).ToString();
+        CpuModelBox.Text = Math.Clamp(vm.CpuModel, 0, 255).ToString();
+        CpuSteppingBox.Text = Math.Clamp(vm.CpuStepping, 0, 255).ToString();
+
+        IdeBiosBox.IsChecked = vm.IdeBios;
+        AutoIdeBiosBox.IsChecked = vm.AutoIdeBios;
+        IdeRWaitBox.Text = Math.Clamp(vm.IdeRWait, 0, 100_000_000).ToString();
+        IdeWWaitBox.Text = Math.Clamp(vm.IdeWWait, 0, 100_000_000).ToString();
+        IdeMWaitBox.Text = Math.Clamp(vm.IdeMWait, 0, 100_000_000).ToString();
+        CdAsyncBox.IsChecked = vm.CdAsync;
+        CdTrayBox.IsChecked = vm.CdTrayCmd;
+        CdEccBox.IsChecked = vm.CdEcc;
+
+        Lgy98Box.IsChecked = vm.UseLgy98;
+        Lgy98IoBox.Text = string.IsNullOrWhiteSpace(vm.Lgy98Io) ? "10D0" : vm.Lgy98Io;
+        Lgy98IrqBox.Text = string.IsNullOrWhiteSpace(vm.Lgy98Irq) ? "5" : vm.Lgy98Irq;
+        Lgy98MacBox.Text = Np21Config.NormalizeMac(vm.Lgy98Mac);
     }
 
     private void BuildDriveRows()
@@ -223,6 +285,41 @@ public partial class EditVmWindow : Window
         }
     }
 
+    private void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "导入 NP21W 配置文件",
+            Filter = "NP21W 配置文件|*.npcfg;*.ini|所有文件|*.*",
+            CheckFileExists = true,
+        };
+        if (Directory.Exists(_vm.Folder))
+        {
+            dialog.InitialDirectory = _vm.Folder;
+        }
+        else if (Directory.Exists(AppPaths.VmRoot))
+        {
+            dialog.InitialDirectory = AppPaths.VmRoot;
+        }
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var count = Np21Config.Import(_vm, dialog.FileName);
+            LoadFromVm();
+            LoadDrives();
+            FooterHint.Text = $"已从 {Path.GetFileName(dialog.FileName)} 导入 {count} 个配置项，点击“保存配置”后生效。";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "导入配置失败：\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         var name = (NameBox.Text ?? "").Trim();
@@ -235,7 +332,7 @@ public partial class EditVmWindow : Window
 
         if (!int.TryParse((ClockBox.Text ?? "").Trim(), out var clock) || clock < 1 || clock > 100)
         {
-            MessageBox.Show(this, "CPU 倍频必须是 1 到 100 之间的整数（常用值为 20）。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "CPU 倍频必须是 1 到 100 之间的整数（Windows 2000 常用值为 40）。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -251,15 +348,76 @@ public partial class EditVmWindow : Window
             return;
         }
 
-        _vm.Name = name;
-        _vm.Model = ModelBox.SelectedValue as string ?? "VX";
-        _vm.ClockMultiple = clock;
-        _vm.MemoryMb = memory;
-        _vm.Accelerator = AcceleratorBox.SelectedValue as string ?? Pc98Vm.AcceleratorWhpx;
-        _vm.UsePc9821Io = Pc9821IoBox.IsChecked == true;
-        _vm.Fullscreen = FullscreenBox.IsChecked == true;
-        _vm.SoundBoard = SoundBox.SelectedValue as string ?? "04";
-        _vm.SampleRate = rate;
+        if (!Np21Config.TryNormalizeByteList(VramWaitBox.Text, 6, out var vramWait))
+        {
+            MessageBox.Show(this, "VRAMwait 必须是 6 个以空格分隔的十六进制字节，例如 01 01 06 01 08 01。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            VramWaitBox.Focus();
+            return;
+        }
+
+        if (!int.TryParse((BeepVolumeBox.Text ?? "").Trim(), out var beep) || beep < 0 || beep > 3)
+        {
+            MessageBox.Show(this, "蜂鸣音量必须是 0 到 3 之间的整数。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!int.TryParse((LatencyBox.Text ?? "").Trim(), out var latency) || latency < 0 || latency > 10000)
+        {
+            MessageBox.Show(this, "声音延迟必须是 0 到 10000 之间的整数（毫秒）。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            LatencyBox.Focus();
+            return;
+        }
+
+        if (!int.TryParse((FmgenTapsBox.Text ?? "").Trim(), out var fmgenTaps) || fmgenTaps < 0 || fmgenTaps > 255)
+        {
+            MessageBox.Show(this, "FMgen 抽头必须是 0 到 255 之间的整数。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            FmgenTapsBox.Focus();
+            return;
+        }
+
+        if (!Np21Config.TryNormalizeHexByte(Mpu98OptionBox.Text, out var mpuOption))
+        {
+            MessageBox.Show(this, "MPU-98 选项必须是 1 个十六进制字节，例如 82。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Mpu98OptionBox.Focus();
+            return;
+        }
+
+        if (!int.TryParse((CpuSpeedBox.Text ?? "").Trim(), out var cpuSpeed) || cpuSpeed < 1 || cpuSpeed > 10000)
+        {
+            MessageBox.Show(this, "CPU 速度必须是 1 到 10000 之间的整数（百分比）。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            CpuSpeedBox.Focus();
+            return;
+        }
+
+        if (!Np21Config.TryNormalizeHexToken(CpuFeatureBox.Text, out var cpuFeature))
+        {
+            MessageBox.Show(this, "CPUID 特性必须是十六进制值，例如 3888113。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            CpuFeatureBox.Focus();
+            return;
+        }
+
+        if (!TryParseByteBox(CpuFamilyBox, "CPU 系列", out var cpuFamily) ||
+            !TryParseByteBox(CpuModelBox, "CPU 型号", out var cpuModel) ||
+            !TryParseByteBox(CpuSteppingBox, "CPU 步进", out var cpuStepping))
+        {
+            return;
+        }
+
+        if (!int.TryParse((IdeRWaitBox.Text ?? "").Trim(), out var ideRWait) || ideRWait < 0 || ideRWait > 100_000_000 ||
+            !int.TryParse((IdeWWaitBox.Text ?? "").Trim(), out var ideWWait) || ideWWait < 0 || ideWWait > 100_000_000 ||
+            !int.TryParse((IdeMWaitBox.Text ?? "").Trim(), out var ideMWait) || ideMWait < 0 || ideMWait > 100_000_000)
+        {
+            MessageBox.Show(this, "IDE 读取 / 写入 / 其他等待必须是 0 到 100000000 之间的整数。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!int.TryParse(Gd5430TypeBox.SelectedValue as string, out var gd5430Type) || gd5430Type < 0 || gd5430Type > 65535)
+        {
+            gd5430Type = 160;
+        }
+        var grcgEgc = int.TryParse(GrcgEgcBox.SelectedValue as string, out var grcg) ? Math.Clamp(grcg, 0, 3) : 2;
+        var fpuType = int.TryParse(FpuTypeBox.SelectedValue as string, out var fpu) ? Math.Clamp(fpu, 0, 255) : 0;
+        var dspClock = int.TryParse(DspClockBox.SelectedValue as string, out var dsp) ? Math.Clamp(dsp, 0, 3) : 1;
 
         var lgy98 = Lgy98Box.IsChecked == true;
         var ioText = (Lgy98IoBox.Text ?? "").Trim();
@@ -282,6 +440,57 @@ public partial class EditVmWindow : Window
             return;
         }
 
+        _vm.Name = name;
+        _vm.Model = ModelBox.SelectedValue as string ?? "VX";
+        _vm.ClockMultiple = clock;
+        _vm.MemoryMb = memory;
+        _vm.Accelerator = AcceleratorBox.SelectedValue as string ?? Pc98Vm.AcceleratorWhpx;
+        _vm.UsePc9821Io = Pc9821IoBox.IsChecked == true;
+        _vm.Fullscreen = FullscreenBox.IsChecked == true;
+
+        _vm.UseGd5430 = UseGd5430Box.IsChecked == true;
+        _vm.Gd5430Type = gd5430Type;
+        _vm.Gd5430FakeCursor = FakeCursorBox.IsChecked == true;
+        _vm.GrcgEgc = grcgEgc;
+        _vm.Color16 = Color16Box.IsChecked == true;
+        _vm.UsePegcPlane = PegcBox.IsChecked == true;
+        _vm.GdcOver80 = GdcOverBox.IsChecked == true;
+        _vm.DispSync = DispSyncBox.IsChecked == true;
+        _vm.TextScan = TextScanBox.IsChecked == true;
+        _vm.DspClock = dspClock;
+        _vm.VramWait = vramWait;
+
+        _vm.SoundBoard = SoundBox.SelectedValue as string ?? "04";
+        _vm.SampleRate = rate;
+        _vm.BeepVolume = beep;
+        _vm.LatencyMs = latency;
+        _vm.UseFmgen = FmgenBox.IsChecked == true;
+        _vm.Fmgen55k = Fmgen55kBox.IsChecked == true;
+        _vm.FmgenTaps = fmgenTaps;
+        _vm.UseMpu98 = Mpu98Box.IsChecked == true;
+        _vm.Mpu98Option = mpuOption;
+
+        _vm.ItfWork = ItfWorkBox.IsChecked == true;
+        _vm.TimerFix = TimerFixBox.IsChecked == true;
+        _vm.WinNtFix = WinNtFixBox.IsChecked == true;
+        _vm.ConstTsc = ConstTscBox.IsChecked == true;
+        _vm.AsyncCpu = AsyncCpuBox.IsChecked == true;
+        _vm.CpuSpeed = cpuSpeed;
+        _vm.FpuType = fpuType;
+        _vm.CpuFeature = cpuFeature;
+        _vm.CpuFamily = cpuFamily;
+        _vm.CpuModel = cpuModel;
+        _vm.CpuStepping = cpuStepping;
+
+        _vm.IdeBios = IdeBiosBox.IsChecked == true;
+        _vm.AutoIdeBios = AutoIdeBiosBox.IsChecked == true;
+        _vm.IdeRWait = ideRWait;
+        _vm.IdeWWait = ideWWait;
+        _vm.IdeMWait = ideMWait;
+        _vm.CdAsync = CdAsyncBox.IsChecked == true;
+        _vm.CdTrayCmd = CdTrayBox.IsChecked == true;
+        _vm.CdEcc = CdEccBox.IsChecked == true;
+
         _vm.UseLgy98 = lgy98;
         _vm.Lgy98Io = string.IsNullOrWhiteSpace(ioText) ? "10D0" : ioText;
         _vm.Lgy98Irq = irq.ToString();
@@ -294,6 +503,17 @@ public partial class EditVmWindow : Window
         }
 
         DialogResult = true;
+    }
+
+    private bool TryParseByteBox(TextBox box, string label, out int value)
+    {
+        if (int.TryParse((box.Text ?? "").Trim(), out value) && value >= 0 && value <= 255)
+        {
+            return true;
+        }
+        MessageBox.Show(this, $"{label}必须是 0 到 255 之间的整数。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        box.Focus();
+        return false;
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)

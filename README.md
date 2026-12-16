@@ -31,7 +31,8 @@ src/
 
 ## PC-98 管理器
 
-- 机型（PC-9801 / PC-9821 系列）、CPU 时钟倍率、CPU 加速方式、扩展内存、声音板、全屏、PC-9821 IO 等设置。
+- 机型（PC-9801 / PC-9821 系列）、CPU 时钟倍率与速度、CPU 加速方式、扩展内存、声音板、全屏、PC-9821 IO 等设置；默认值对齐已验证可运行 Windows 2000 的 NP21W 配置（PC-9801VX、×40 倍频、128 MB、Cirrus GD5430 PCI、PC-9801-86、LGY-98）。
+- 高级硬件与兼容性配置：支持 Cirrus GD5430 图形加速板（`USEGD5430` / `GD5430TYPE`，Windows 2000 推荐类型 160 即 PCI CL-GD5446）、GRCG/EGC、16 位色、PEGC 平面模式、GDC 超频、显示同步、DspClock、VRAMwait、FMgen 与 MPU-98 详细选项、FPU 类型、CPU 速度与 CPUID、`ITF_WORK` / `TIMERFIX` / `WINNTFIX` / `CONSTTSC` / `ASYNCCPU`、IDE BIOS 与读写等待、光驱异步访问/托盘命令/ECC（`USECDECC`）等。编辑窗口中的“导入 .npcfg”可直接从 NP21W 配置文件（UTF-16LE 或 UTF-8）导入上述设置；启动前会完整重建 `vm.np2cfg`，不再截断原有配置项。
 - CPU 加速：每台虚拟机可选择 **WHPX 硬件加速（64 位，默认）** 或 **软件模拟（32 位，兼容模式）**。WHPX 使用 Windows Hypervisor Platform 通用 API（`WinHvPlatform.dll` / `WinHvEmulation.dll`），不需要 HAXM 等专属驱动。使用 WHPX 需要 CPU 已在 BIOS/UEFI 中开启虚拟化（VT-x / AMD-V），并在 Windows 的“启用或关闭 Windows 功能”中启用“Windows 虚拟机平台（Windows Hypervisor Platform）”。管理器启动时会检测 WHPX 是否可用；若不可用，会提示并自动改用 32 位软件模拟启动。状态栏会显示软件模拟与 WHPX 运行时的就绪/可用状态，虚拟机详情中也会显示所选加速方式。
 - 存储设备：软驱 FDD1 / FDD2、IDE 硬盘 HDD1 / HDD2 / HDD4、光驱 CD3，以及 SCSI 硬盘 SCSI #0 ~ #3（`SCSIHDD0` ~ `SCSIHDD3`）的浏览、新建、清除。
 - 网卡：可启用 LGY-98（`USELGY98=true`），并配置 I/O 基址（`LGY98_IO`，十六进制，默认 `10D0`）、IRQ（`LGY98IRQ`，默认 `5`）与 MAC 地址（`LGY98MAC`，6 字节，可写作 `00:00:00:00:00:01` 或 `00 00 00 00 00 01`）。配置文件按 NP21W 要求以十进制写出 I/O 基址与 IRQ，以空格分隔的十六进制字节写出 MAC。

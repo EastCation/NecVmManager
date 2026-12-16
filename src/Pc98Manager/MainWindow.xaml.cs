@@ -143,6 +143,9 @@ public partial class MainWindow : Window
         SummaryCpu.Text = $"{2.4576 * Math.Clamp(vm.ClockMultiple, 1, 100):0.0#} MHz（×{vm.ClockMultiple}）";
         SummaryMemory.Text = $"{vm.MemoryMb} MB";
         SummarySound.Text = Np21Config.SoundBoardOptions.FirstOrDefault(o => o.Value == NormalizeSound(vm.SoundBoard)).Label ?? "PC-9801-86";
+        var gdLabel = Np21Config.GetGd5430TypeLabel(vm.Gd5430Type);
+        SummaryGraphics.Text = vm.UseGd5430 ? gdLabel.Split('（')[0] : "标准 GDC";
+        SummaryGraphics.ToolTip = vm.UseGd5430 ? gdLabel : "USEGD5430=false";
         SummaryAccel.Text = vm.UsesWhpx
             ? (_whpxAvailable ? "WHPX" : "WHPX（不可用）")
             : "软件模拟";
