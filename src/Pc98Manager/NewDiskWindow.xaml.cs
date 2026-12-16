@@ -28,7 +28,7 @@ public partial class NewDiskWindow : Window
         FolderText.Text = folder;
 
         var formats = DiskImageService.Formats
-            .Where(f => !hddOnly || f.Kind is DiskImageKind.Nhd or DiskImageKind.Hdi)
+            .Where(f => !hddOnly || DiskImageService.IsHddKind(f.Kind))
             .Select(f => new FormatItem(f))
             .ToList();
         FormatBox.ItemsSource = formats;
@@ -43,11 +43,7 @@ public partial class NewDiskWindow : Window
     private void UpdateFormat()
     {
         var format = CurrentFormat;
-        var sizes = format.Kind switch
-        {
-            DiskImageKind.Nhd or DiskImageKind.Hdi => HddSizes,
-            _ => null
-        };
+        var sizes = DiskImageService.IsHddKind(format.Kind) ? HddSizes : null;
 
         if (sizes == null)
         {
@@ -103,7 +99,7 @@ public partial class NewDiskWindow : Window
         }
 
         var sizeMb = 0;
-        if (format.Kind is DiskImageKind.Nhd or DiskImageKind.Hdi)
+        if (DiskImageService.IsHddKind(format.Kind))
         {
             var text = SizeBox.SelectedItem?.ToString() ?? "";
             var digits = new string(text.TakeWhile(char.IsDigit).ToArray());

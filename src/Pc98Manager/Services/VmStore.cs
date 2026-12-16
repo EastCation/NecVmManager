@@ -55,6 +55,10 @@ public static class VmStore
             vm.Hdd2 = PathUtil.Resolve(vm.Folder, vm.Hdd2);
             vm.Hdd4 = PathUtil.Resolve(vm.Folder, vm.Hdd4);
             vm.Cdrom = PathUtil.Resolve(vm.Folder, vm.Cdrom);
+            vm.ScsiHdd0 = PathUtil.Resolve(vm.Folder, vm.ScsiHdd0);
+            vm.ScsiHdd1 = PathUtil.Resolve(vm.Folder, vm.ScsiHdd1);
+            vm.ScsiHdd2 = PathUtil.Resolve(vm.Folder, vm.ScsiHdd2);
+            vm.ScsiHdd3 = PathUtil.Resolve(vm.Folder, vm.ScsiHdd3);
             if (string.IsNullOrWhiteSpace(vm.Name))
             {
                 vm.Name = Path.GetFileName(vm.Folder);
@@ -84,6 +88,10 @@ public static class VmStore
         stored.Hdd2 = PathUtil.ToStorage(vm.Folder, vm.Hdd2);
         stored.Hdd4 = PathUtil.ToStorage(vm.Folder, vm.Hdd4);
         stored.Cdrom = PathUtil.ToStorage(vm.Folder, vm.Cdrom);
+        stored.ScsiHdd0 = PathUtil.ToStorage(vm.Folder, vm.ScsiHdd0);
+        stored.ScsiHdd1 = PathUtil.ToStorage(vm.Folder, vm.ScsiHdd1);
+        stored.ScsiHdd2 = PathUtil.ToStorage(vm.Folder, vm.ScsiHdd2);
+        stored.ScsiHdd3 = PathUtil.ToStorage(vm.Folder, vm.ScsiHdd3);
 
         var json = JsonSerializer.Serialize(stored, AppPaths.JsonOptions);
         var meta = Path.Combine(vm.Folder, MetaFileName);

@@ -77,6 +77,32 @@
                     </StackPanel>
                 </Border>
 
+                <!-- 网卡 -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="网卡" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="Lgy98Box" Content="启用 LGY-98 网卡（USELGY98）" Margin="0,0,0,12"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="I/O 基址 (Hex)" Style="{StaticResource FieldLabel}" Margin="0,0,10,0"/>
+                            <TextBox Grid.Column="1" x:Name="Lgy98IoBox" Margin="0,0,16,0"/>
+                            <TextBlock Grid.Column="2" Text="IRQ" Style="{StaticResource FieldLabel}" Margin="0,0,10,0"/>
+                            <TextBox Grid.Column="3" x:Name="Lgy98IrqBox" Margin="0,0,16,0"/>
+                            <TextBlock Grid.Column="4" Text="MAC 地址" Style="{StaticResource FieldLabel}" Margin="0,0,10,0"/>
+                            <TextBox Grid.Column="5" x:Name="Lgy98MacBox"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
+                                   Text="默认 I/O 基址 10D0、IRQ 5；MAC 地址可写作 00:00:00:00:00:01 或 00 00 00 00 00 01。"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- 驱动器 -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                     <StackPanel>

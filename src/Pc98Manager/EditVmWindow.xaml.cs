@@ -12,6 +12,8 @@ public partial class EditVmWindow : Window
 {
     private sealed record Option(string Value, string Label);
 
+    private const string HddFilter = "PC-98 硬盘映像|*.nhd;*.hdi;*.thd;*.hdd;*.hdn;*.hds;*.vhd;*.vhdx;*.img|所有文件|*.*";
+
     private sealed class DriveRow
     {
         public required string Label { get; init; }
@@ -57,6 +59,10 @@ public partial class EditVmWindow : Window
         RateBox.Text = vm.SampleRate.ToString();
         FullscreenBox.IsChecked = vm.Fullscreen;
         Pc9821IoBox.IsChecked = vm.UsePc9821Io;
+        Lgy98Box.IsChecked = vm.UseLgy98;
+        Lgy98IoBox.Text = string.IsNullOrWhiteSpace(vm.Lgy98Io) ? "10D0" : vm.Lgy98Io;
+        Lgy98IrqBox.Text = string.IsNullOrWhiteSpace(vm.Lgy98Irq) ? "5" : vm.Lgy98Irq;
+        Lgy98MacBox.Text = Np21Config.NormalizeMac(vm.Lgy98Mac);
 
         BuildDriveRows();
         LoadDrives();
@@ -83,13 +89,21 @@ public partial class EditVmWindow : Window
             new() { Label = "FDD2（软驱 2）", Get = v => v.Fdd2, Set = (v, s) => v.Fdd2 = s, IsHdd = false,
                     Filter = "软盘映像|*.fdi;*.fdd;*.hdm;*.d88;*.xdf;*.img;*.hdi|所有文件|*.*" },
             new() { Label = "HDD1（IDE #0）", Get = v => v.Hdd1, Set = (v, s) => v.Hdd1 = s, IsHdd = true,
-                    Filter = "PC-98 硬盘映像|*.nhd;*.hdi;*.vhd;*.hdd;*.hdn;*.img|所有文件|*.*" },
+                    Filter = HddFilter },
             new() { Label = "HDD2（IDE #1）", Get = v => v.Hdd2, Set = (v, s) => v.Hdd2 = s, IsHdd = true,
-                    Filter = "PC-98 硬盘映像|*.nhd;*.hdi;*.vhd;*.hdd;*.hdn;*.img|所有文件|*.*" },
+                    Filter = HddFilter },
             new() { Label = "HDD4（IDE #3）", Get = v => v.Hdd4, Set = (v, s) => v.Hdd4 = s, IsHdd = true,
-                    Filter = "PC-98 硬盘映像|*.nhd;*.hdi;*.vhd;*.hdd;*.hdn;*.img|所有文件|*.*" },
+                    Filter = HddFilter },
             new() { Label = "光驱（IDE #2）", Get = v => v.Cdrom, Set = (v, s) => v.Cdrom = s, IsHdd = false,
                     Filter = "光盘映像|*.iso;*.cue;*.ccd;*.mds;*.nrg;*.cdm;*.img|所有文件|*.*" },
+            new() { Label = "SCSI #0", Get = v => v.ScsiHdd0, Set = (v, s) => v.ScsiHdd0 = s, IsHdd = true,
+                    Filter = HddFilter },
+            new() { Label = "SCSI #1", Get = v => v.ScsiHdd1, Set = (v, s) => v.ScsiHdd1 = s, IsHdd = true,
+                    Filter = HddFilter },
+            new() { Label = "SCSI #2", Get = v => v.ScsiHdd2, Set = (v, s) => v.ScsiHdd2 = s, IsHdd = true,
+                    Filter = HddFilter },
+            new() { Label = "SCSI #3", Get = v => v.ScsiHdd3, Set = (v, s) => v.ScsiHdd3 = s, IsHdd = true,
+                    Filter = HddFilter },
         };
 
         for (var i = 0; i < rows.Count; i++)
@@ -242,6 +256,32 @@ public partial class EditVmWindow : Window
         _vm.Fullscreen = FullscreenBox.IsChecked == true;
         _vm.SoundBoard = SoundBox.SelectedValue as string ?? "04";
         _vm.SampleRate = rate;
+
+        var lgy98 = Lgy98Box.IsChecked == true;
+        var ioText = (Lgy98IoBox.Text ?? "").Trim();
+        if (lgy98 && (Np21Config.ParseHexWord(ioText, -1) < 0 || ioText.Length == 0))
+        {
+            MessageBox.Show(this, "LGY-98 I/O 基址必须是 16 位十六进制数（例如 10D0；0 表示使用 NP21W 默认值）。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Lgy98IoBox.Focus();
+            return;
+        }
+        if (!int.TryParse((Lgy98IrqBox.Text ?? "").Trim(), out var irq) || irq < 0 || irq > 15)
+        {
+            MessageBox.Show(this, "LGY-98 IRQ 必须是 0 到 15 之间的整数（0 表示使用 NP21W 默认值 5）。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Lgy98IrqBox.Focus();
+            return;
+        }
+        if (!Np21Config.TryNormalizeMac(Lgy98MacBox.Text, out var mac))
+        {
+            MessageBox.Show(this, "MAC 地址必须是 6 字节十六进制数，例如 00:00:00:00:00:01。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Lgy98MacBox.Focus();
+            return;
+        }
+
+        _vm.UseLgy98 = lgy98;
+        _vm.Lgy98Io = string.IsNullOrWhiteSpace(ioText) ? "10D0" : ioText;
+        _vm.Lgy98Irq = irq.ToString();
+        _vm.Lgy98Mac = mac;
 
         foreach (var row in _drives)
         {

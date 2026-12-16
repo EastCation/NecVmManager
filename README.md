@@ -31,10 +31,14 @@ src/
 ## PC-98 管理器
 
 - 机型（PC-9801 / PC-9821 系列）、CPU 时钟倍率、扩展内存、声音板、全屏、PC-9821 IO 等设置。
-- 软驱 FDD1 / FDD2、硬盘 HDD1 / HDD2 / HDD4、光驱 CD3 的浏览、新建、清除。
-- 新建空白磁盘映像：PC-98 1.23 MB / 1.44 MB 软盘（`.fdi` / `.fdd`）、NHD / HDI 硬盘映像（NTFS 稀疏文件，不立即占用全部空间）。
+- 存储设备：软驱 FDD1 / FDD2、IDE 硬盘 HDD1 / HDD2 / HDD4、光驱 CD3，以及 SCSI 硬盘 SCSI #0 ~ #3（`SCSIHDD0` ~ `SCSIHDD3`）的浏览、新建、清除。
+- 网卡：可启用 LGY-98（`USELGY98=true`），并配置 I/O 基址（`LGY98_IO`，十六进制，默认 `10D0`）、IRQ（`LGY98IRQ`，默认 `5`）与 MAC 地址（`LGY98MAC`，6 字节，可写作 `00:00:00:00:00:01` 或 `00 00 00 00 00 01`）。配置文件按 NP21W 要求以十进制写出 I/O 基址与 IRQ，以空格分隔的十六进制字节写出 MAC。
+- 新建空白磁盘映像：PC-98 1.23 MB / 1.44 MB 软盘（`.fdi` / `.fdd`）、NHD / HDI 硬盘映像（NTFS 稀疏文件，不立即占用全部空间），以及**动态 VHD / 动态 VHDX 硬盘映像**（由管理器原生生成，不依赖外部工具）。
+- 动态 VHD / VHDX 支持：NP21W 通过同目录下的 32 位 `NVL.DLL` 读写动态 VHD / VHDX 映像（`Runtime\NVL.DLL`，64 位构建使用 `Runtime\x64\NVL.DLL`）；管理器在启动挂载了 `.vhd` / `.vhdx` 的虚拟机前会检查 `Runtime\NVL.DLL` 是否存在。固定 VHD 仍可由 NP21W 内置代码读取。
 - 启动前根据 `vm.json` 生成 UTF-16LE（带 BOM）的 `.np2cfg` 配置文件并传给 `np21w.exe`；支持运行状态检测、停止进程、打开目录。
 - 删除虚拟机时可选“删除整个目录 / 仅从列表移除 / 取消”。
+
+NP21W 状态栏：随本管理器分发的 NP21W 在窗口底部内置状态栏，仅显示当前已配置/存在的设备（FDD、HDD、CD、SCSI、NET、SND），并为每个设备提供绿色空闲 / 红色活动指示灯。状态栏的 16×16 设备图标来自 [Win98SE 图标主题](https://github.com/nestoris/Win98SE)（GPL-2.0），图标像素数据以内嵌 DIB 数组形式编译进 `np21w.exe`，完整许可与来源说明见 `Runtime\licenses\LICENSE-SE98-GPL-2.0.TXT` 与 `Runtime\licenses\NOTICE-SE98-ICONS.txt`。
 
 NP21W 未在 `Runtime` 中找到 `bios.rom` 时会使用内置 BIOS；如需自定义 BIOS，可将对应文件放入 `Runtime`。NP21W 启动时会在自身目录生成 `font.tmp`，因此 `Runtime\` 需要保持可写。
 
@@ -78,7 +82,12 @@ dotnet publish src\Kt600Manager\Kt600Manager.csproj -c Release -r win-x64 --self
 
 管理器源码采用 MIT 许可证（见 `LICENSE`）。两个 `Runtime` 目录中的模拟器与固件属于各自项目，遵循其自带许可：
 
-- NP21W：`Runtime\licenses\` 下包含 NP21W 及各第三方组件（fmgen、MAME、TGUI9680、Zlib 等）的许可文件。
+- NP21W：`Runtime\licenses\` 下包含 NP21W 及各第三方组件（fmgen、MAME、TGUI9680、Zlib 等）的许可文件；状态栏使用的 Win98SE 图标遵循 GPL-2.0（见 `Runtime\licenses\LICENSE-SE98-GPL-2.0.TXT`、`Runtime\licenses\NOTICE-SE98-ICONS.txt`）。
+- NVL.DLL（动态 VHD / VHDX 支持）：`Runtime\NVL.DLL`（32 位）与 `Runtime\x64\NVL.DLL`（64 位）来自 <https://euee.web.fc2.com/tool/np21wnvl.html>，版权归原作者所有；原始压缩包未附带单独许可证文本，说明见 `Runtime\licenses\NVL-README.txt`。
 - QEMU（MoeRain C-KT600L 分支）：`Runtime\COPYING`、`Runtime\LICENSE` 以及 `Runtime\pc-bios` 等目录中的相关许可；`bios.bin`、`OVMF-IA32.fd`、`3k12sd.rom` 等固件/ROM 同样受其原始许可约束。
 
-管理器源码仓库不包含上述模拟器二进制与固件。
+管理器源码仓库不包含上述模拟器二进制与固件。可执行文件与模拟器运行时以 GitHub Releases 附件形式发布：
+
+- **PC-98 Manager Release**：框架依赖单文件 `Manager.exe`（PC-98 管理器）。
+- **NP21W Release**：带状态栏与 NVL 支持的 32 位 `np21w.exe`、32/64 位 `NVL.DLL` 及许可说明。
+- **NP21W 源码**：另见 NP21W 源码仓库（基于 Neko Project 21/W `ver.0.86 rev.108`，含状态栏实现与 SE98 图标许可）。

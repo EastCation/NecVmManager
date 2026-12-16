@@ -44,6 +44,30 @@ public sealed class Pc98Vm
     /// <summary>IDE #2 光驱（CD3_FILE）</summary>
     public string Cdrom { get; set; } = "";
 
+    /// <summary>SCSI #0 硬盘（SCSIHDD0）</summary>
+    public string ScsiHdd0 { get; set; } = "";
+
+    /// <summary>SCSI #1 硬盘（SCSIHDD1）</summary>
+    public string ScsiHdd1 { get; set; } = "";
+
+    /// <summary>SCSI #2 硬盘（SCSIHDD2）</summary>
+    public string ScsiHdd2 { get; set; } = "";
+
+    /// <summary>SCSI #3 硬盘（SCSIHDD3）</summary>
+    public string ScsiHdd3 { get; set; } = "";
+
+    /// <summary>是否启用 LGY-98 网卡（USELGY98）</summary>
+    public bool UseLgy98 { get; set; }
+
+    /// <summary>LGY-98 I/O 基址（十六进制字符串，例如 10D0）</summary>
+    public string Lgy98Io { get; set; } = "10D0";
+
+    /// <summary>LGY-98 IRQ（0-15，0 表示使用默认值）</summary>
+    public string Lgy98Irq { get; set; } = "5";
+
+    /// <summary>LGY-98 MAC 地址（6 字节十六进制）</summary>
+    public string Lgy98Mac { get; set; } = "00 00 00 00 00 01";
+
     public Pc98Vm Clone()
     {
         return (Pc98Vm)MemberwiseClone();

@@ -137,6 +137,24 @@ public partial class MainWindow : Window
         AddDrive("HDD2 (IDE #1)", vm.Hdd2, showMissing: false);
         AddDrive("HDD4 (IDE #3)", vm.Hdd4, showMissing: false);
         AddDrive("光驱 (IDE #2)", vm.Cdrom, showMissing: false);
+        AddDrive("SCSI #0", vm.ScsiHdd0, showMissing: false);
+        AddDrive("SCSI #1", vm.ScsiHdd1, showMissing: false);
+        AddDrive("SCSI #2", vm.ScsiHdd2, showMissing: false);
+        AddDrive("SCSI #3", vm.ScsiHdd3, showMissing: false);
+        if (vm.UseLgy98)
+        {
+            _driveRows.Add(new DriveInfoRow
+            {
+                Label = "网卡 (LGY-98)",
+                Path = $"MAC {Np21Config.NormalizeMac(vm.Lgy98Mac)} · I/O {vm.Lgy98Io} · IRQ {vm.Lgy98Irq}",
+                Status = "已启用",
+                StatusBrush = OkBrush
+            });
+        }
+        else
+        {
+            _driveRows.Add(new DriveInfoRow { Label = "网卡 (LGY-98)", Path = "未启用", Status = "", StatusBrush = IdleBrush });
+        }
 
         StartButton.IsEnabled = !running;
         StopButton.IsEnabled = running;
@@ -275,6 +293,10 @@ public partial class MainWindow : Window
             vm.Hdd2 = PathUtil.RemapFolder(vm.Hdd2, oldFolder, target);
             vm.Hdd4 = PathUtil.RemapFolder(vm.Hdd4, oldFolder, target);
             vm.Cdrom = PathUtil.RemapFolder(vm.Cdrom, oldFolder, target);
+            vm.ScsiHdd0 = PathUtil.RemapFolder(vm.ScsiHdd0, oldFolder, target);
+            vm.ScsiHdd1 = PathUtil.RemapFolder(vm.ScsiHdd1, oldFolder, target);
+            vm.ScsiHdd2 = PathUtil.RemapFolder(vm.ScsiHdd2, oldFolder, target);
+            vm.ScsiHdd3 = PathUtil.RemapFolder(vm.ScsiHdd3, oldFolder, target);
             vm.Folder = target;
         }
         catch
@@ -327,6 +349,16 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (UsesVhdImage(item.Vm) && !File.Exists(Path.Combine(AppPaths.RuntimeDir, "NVL.DLL")))
+        {
+            MessageBox.Show(this,
+                "虚拟机挂载了 VHD/VHDX 磁盘，但 Runtime 目录中缺少 NVL.DLL。\n\n" +
+                "动态 VHD 与 VHDX 映像需要 Runtime\\NVL.DLL（32 位）才能打开，请确认 Runtime 目录完整。",
+                AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            SetStatus("缺少 Runtime\\NVL.DLL，无法打开动态 VHD/VHDX 映像。");
+            return;
+        }
+
         try
         {
             var process = Pc98Launcher.Start(item.Vm);
@@ -366,6 +398,23 @@ public partial class MainWindow : Window
             MessageBox.Show(this, "启动虚拟机失败：\n\n" + ex.Message, AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             SetStatus("启动失败：" + ex.Message);
         }
+    }
+
+    private static bool UsesVhdImage(Pc98Vm vm)
+    {
+        foreach (var path in new[] { vm.Hdd1, vm.Hdd2, vm.Hdd4, vm.ScsiHdd0, vm.ScsiHdd1, vm.ScsiHdd2, vm.ScsiHdd3 })
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+            var ext = Path.GetExtension(path);
+            if (ext.Equals(".vhd", StringComparison.OrdinalIgnoreCase) || ext.Equals(".vhdx", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void Stop_Click(object sender, RoutedEventArgs e)

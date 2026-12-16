@@ -27,10 +27,21 @@ public static class Np21Config
         Line("HDD2FILE", vm.Hdd2 ?? "");
         Line("HDD4FILE", vm.Hdd4 ?? "");
         Line("CD3_FILE", vm.Cdrom ?? "");
+        Line("SCSIHDD0", vm.ScsiHdd0 ?? "");
+        Line("SCSIHDD1", vm.ScsiHdd1 ?? "");
+        Line("SCSIHDD2", vm.ScsiHdd2 ?? "");
+        Line("SCSIHDD3", vm.ScsiHdd3 ?? "");
         Line("IDE1TYPE", "1");
         Line("IDE2TYPE", "1");
         Line("IDE3TYPE", "2");
         Line("IDE4TYPE", "1");
+        Line("USELGY98", vm.UseLgy98 ? "true" : "false");
+        if (vm.UseLgy98)
+        {
+            Line("LGY98_IO", ParseHexWord(vm.Lgy98Io, 0x10D0).ToString());
+            Line("LGY98IRQ", Math.Clamp(ParseDec(vm.Lgy98Irq, 5), 0, 15).ToString());
+            Line("LGY98MAC", NormalizeMac(vm.Lgy98Mac));
+        }
         Line("SNDboard", NormalizeSoundBoard(vm.SoundBoard));
         Line("SampleHz", Math.Clamp(vm.SampleRate, 8000, 192000).ToString());
         Line("Latencys", "150");
@@ -63,6 +74,66 @@ public static class Np21Config
             return (v & 0xff).ToString("x2");
         }
         return "04";
+    }
+
+    /// <summary>把 0x10D0、10D0 等写法解析为 16 位十六进制数。</summary>
+    public static int ParseHexWord(string? value, int defaultValue)
+    {
+        var text = (value ?? "").Trim();
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[2..];
+        }
+        return int.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out var v)
+            ? (v & 0xffff)
+            : defaultValue;
+    }
+
+    public static int ParseDec(string? value, int defaultValue)
+    {
+        var text = (value ?? "").Trim();
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return int.TryParse(text[2..], System.Globalization.NumberStyles.HexNumber, null, out var hx) ? hx : defaultValue;
+        }
+        return int.TryParse(text, out var v) ? v : defaultValue;
+    }
+
+    /// <summary>
+    /// 将 MAC 地址规范化为 NP21W 配置文件使用的空格分隔十六进制字节，例如 "00 00 00 00 00 01"。
+    /// </summary>
+    public static bool TryNormalizeMac(string? value, out string normalized)
+    {
+        var hex = new StringBuilder();
+        foreach (var c in (value ?? ""))
+        {
+            if (Uri.IsHexDigit(c))
+            {
+                hex.Append(c);
+            }
+            else if (c != ' ' && c != ':' && c != '-' && c != '.')
+            {
+                normalized = "";
+                return false;
+            }
+        }
+        if (hex.Length != 12)
+        {
+            normalized = "";
+            return false;
+        }
+        var bytes = new List<string>();
+        for (var i = 0; i < 12; i += 2)
+        {
+            bytes.Add(hex.ToString(i, 2).ToLowerInvariant());
+        }
+        normalized = string.Join(' ', bytes);
+        return true;
+    }
+
+    public static string NormalizeMac(string? value)
+    {
+        return TryNormalizeMac(value, out var normalized) ? normalized : "00 00 00 00 00 01";
     }
 
     public static IReadOnlyList<(string Value, string Label)> SoundBoardOptions { get; } = new List<(string, string)>
