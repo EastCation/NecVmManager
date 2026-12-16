@@ -312,6 +312,7 @@ public partial class EditVmWindow : Window
             var count = Np21Config.Import(_vm, dialog.FileName);
             LoadFromVm();
             LoadDrives();
+            MainTabs.SelectedIndex = 0;
             FooterHint.Text = $"已从 {Path.GetFileName(dialog.FileName)} 导入 {count} 个配置项，点击“保存配置”后生效。";
         }
         catch (Exception ex)
