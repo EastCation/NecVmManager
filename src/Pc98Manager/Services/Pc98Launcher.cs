@@ -11,18 +11,30 @@ public sealed class RunningVm
 }
 
 /// <summary>
-/// 启动/停止 NP21W 进程。所有虚拟机共享同级的 Runtime\np21w.exe，
+/// 启动/停止 NP21W 进程。32 位软件模拟版位于 Runtime\np21w.exe，
+/// 64 位 WHPX 加速版位于 Runtime\x64\np21w.exe（同目录使用 64 位 NVL.DLL）。
 /// 每台虚拟机通过自己的 vm.np2cfg 指定磁盘和机型。
 /// </summary>
 public static class Pc98Launcher
 {
-    public static bool RuntimeReady => File.Exists(AppPaths.RuntimeExe);
+    public static bool RuntimeReady =>
+        File.Exists(AppPaths.RuntimeExe) || File.Exists(AppPaths.RuntimeWhpxExe);
 
-    public static Process Start(Pc98Vm vm)
+    public static string GetRuntimeExe(bool useWhpx) =>
+        useWhpx ? AppPaths.RuntimeWhpxExe : AppPaths.RuntimeExe;
+
+    public static string GetWorkingDirectory(bool useWhpx) =>
+        useWhpx ? AppPaths.RuntimeX64Dir : AppPaths.RuntimeDir;
+
+    public static Process Start(Pc98Vm vm, bool? useWhpxOverride = null)
     {
-        if (!RuntimeReady)
+        var useWhpx = useWhpxOverride ?? vm.UsesWhpx;
+        var exePath = GetRuntimeExe(useWhpx);
+        if (!File.Exists(exePath))
         {
-            throw new FileNotFoundException("未找到模拟器运行时：" + AppPaths.RuntimeExe);
+            throw new FileNotFoundException(
+                (useWhpx ? "未找到 WHPX 模拟器运行时：" : "未找到模拟器运行时：") + exePath,
+                exePath);
         }
         if (string.IsNullOrWhiteSpace(vm.Folder) || !Directory.Exists(vm.Folder))
         {
@@ -40,9 +52,9 @@ public static class Pc98Launcher
 
         var psi = new ProcessStartInfo
         {
-            FileName = AppPaths.RuntimeExe,
+            FileName = exePath,
             Arguments = args,
-            WorkingDirectory = AppPaths.RuntimeDir,
+            WorkingDirectory = GetWorkingDirectory(useWhpx),
             UseShellExecute = false,
         };
         return Process.Start(psi) ?? throw new InvalidOperationException("无法启动 NP21W 进程。");

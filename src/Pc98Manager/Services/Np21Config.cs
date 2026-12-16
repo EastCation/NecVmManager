@@ -159,4 +159,10 @@ public static class Np21Config
         ("VM", "PC-9801VM"),
         ("EPSON", "EPSON PC-286"),
     };
+
+    public static IReadOnlyList<(string Value, string Label)> AcceleratorOptions { get; } = new List<(string, string)>
+    {
+        (Pc98Vm.AcceleratorWhpx, "WHPX 硬件加速（64 位，推荐）"),
+        (Pc98Vm.AcceleratorSoftware, "软件模拟（32 位，兼容模式）"),
+    };
 }

@@ -25,7 +25,11 @@ public static class AppPaths
 
     public static string AppRoot { get; } = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     public static string RuntimeDir => Path.Combine(AppRoot, "Runtime");
+    /// <summary>32 位软件模拟版 NP21W</summary>
     public static string RuntimeExe => Path.Combine(RuntimeDir, "np21w.exe");
+    /// <summary>64 位 WHPX 加速版 NP21W 所在目录（同目录放置 64 位 NVL.DLL）</summary>
+    public static string RuntimeX64Dir => Path.Combine(RuntimeDir, "x64");
+    public static string RuntimeWhpxExe => Path.Combine(RuntimeX64Dir, "np21w.exe");
     public static string SettingsFile => Path.Combine(AppRoot, "manager.json");
     public static string DefaultVmRoot => Path.Combine(AppRoot, "VMs");
 

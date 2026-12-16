@@ -49,6 +49,9 @@ public partial class EditVmWindow : Window
         SoundBox.ItemsSource = Np21Config.SoundBoardOptions.Select(o => new Option(o.Value, o.Label)).ToList();
         SoundBox.SelectedValue = NormalizeSound(vm.SoundBoard);
 
+        AcceleratorBox.ItemsSource = Np21Config.AcceleratorOptions.Select(o => new Option(o.Value, o.Label)).ToList();
+        AcceleratorBox.SelectedValue = Pc98Vm.NormalizeAccelerator(vm.Accelerator);
+
         ClockBox.ItemsSource = new[] { "8", "10", "16", "20", "25", "32", "40" };
         MemoryBox.ItemsSource = new[] { "1", "2", "4", "8", "13", "16", "32", "64", "128", "230" };
         RateBox.ItemsSource = new[] { "11025", "22050", "44100", "48000", "96000" };
@@ -252,6 +255,7 @@ public partial class EditVmWindow : Window
         _vm.Model = ModelBox.SelectedValue as string ?? "VX";
         _vm.ClockMultiple = clock;
         _vm.MemoryMb = memory;
+        _vm.Accelerator = AcceleratorBox.SelectedValue as string ?? Pc98Vm.AcceleratorWhpx;
         _vm.UsePc9821Io = Pc9821IoBox.IsChecked == true;
         _vm.Fullscreen = FullscreenBox.IsChecked == true;
         _vm.SoundBoard = SoundBox.SelectedValue as string ?? "04";

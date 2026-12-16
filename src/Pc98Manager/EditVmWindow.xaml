@@ -35,6 +35,8 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="虚拟机名称" Style="{StaticResource FieldLabel}" Margin="0,0,10,12"/>
@@ -52,8 +54,15 @@
                             <TextBlock Grid.Row="2" Grid.Column="2" Text="显示模式" Style="{StaticResource FieldLabel}" Margin="0,0,10,12"/>
                             <CheckBox Grid.Row="2" Grid.Column="3" x:Name="FullscreenBox" Content="启动时进入全屏" Margin="0,0,0,12"/>
 
-                            <CheckBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" x:Name="Pc9821IoBox"
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="加速方式" Style="{StaticResource FieldLabel}" Margin="0,0,10,12"/>
+                            <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" x:Name="AcceleratorBox" Margin="0,0,0,12"
+                                      DisplayMemberPath="Label" SelectedValuePath="Value"/>
+
+                            <CheckBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" x:Name="Pc9821IoBox"
                                       Content="启用 PC-9821 兼容的 16 位 I/O 模式（SYSIOMSK=ff00，默认开启）"/>
+                            <TextBlock Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="3" Style="{StaticResource HintText}"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Text="WHPX 使用 64 位 WHPX 通用后端，需要 BIOS/UEFI 开启虚拟化并在 Windows 中启用“虚拟机平台（Windows Hypervisor Platform）”。若当前系统 WHPX 不可用，启动时会提示并自动改用 32 位软件模拟。"/>
                         </Grid>
                     </StackPanel>
                 </Border>

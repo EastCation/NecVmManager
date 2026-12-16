@@ -7,6 +7,9 @@ namespace Pc98Manager.Models;
 /// </summary>
 public sealed class Pc98Vm
 {
+    public const string AcceleratorWhpx = "whpx";
+    public const string AcceleratorSoftware = "software";
+
     public string Name { get; set; } = "新建 PC-98 虚拟机";
     public string Folder { get; set; } = "";
 
@@ -17,6 +20,16 @@ public sealed class Pc98Vm
     public bool UsePc9821Io { get; set; } = true;
 
     public int ClockMultiple { get; set; } = 20;
+
+    /// <summary>CPU 加速方式：whpx（64 位 WHPX 硬件加速，默认）或 software（32 位软件模拟）</summary>
+    public string Accelerator { get; set; } = AcceleratorWhpx;
+
+    public bool UsesWhpx => string.Equals(Accelerator, AcceleratorWhpx, StringComparison.OrdinalIgnoreCase);
+
+    public static string NormalizeAccelerator(string? value) =>
+        string.Equals(value, AcceleratorWhpx, StringComparison.OrdinalIgnoreCase)
+            ? AcceleratorWhpx
+            : AcceleratorSoftware;
 
     /// <summary>扩展内存（ExMemory，单位 MB）</summary>
     public int MemoryMb { get; set; } = 13;

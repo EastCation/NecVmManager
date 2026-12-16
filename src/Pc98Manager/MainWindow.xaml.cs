@@ -22,12 +22,14 @@ public partial class MainWindow : Window
 
     private static readonly Brush OkBrush = new SolidColorBrush(Color.FromRgb(0x1A, 0x7F, 0x37));
     private static readonly Brush MissingBrush = new SolidColorBrush(Color.FromRgb(0xCF, 0x22, 0x2E));
+    private static readonly Brush WarnBrush = new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
     private static readonly Brush IdleBrush = new SolidColorBrush(Color.FromRgb(0x6E, 0x77, 0x81));
 
     private readonly ObservableCollection<VmItem> _items = new();
     private readonly ObservableCollection<DriveInfoRow> _driveRows = new();
     private readonly Dictionary<string, RunningVm> _running = new(StringComparer.OrdinalIgnoreCase);
     private bool _loaded;
+    private bool _whpxAvailable;
 
     public MainWindow()
     {
@@ -46,13 +48,25 @@ public partial class MainWindow : Window
         }
         _loaded = true;
         AppPaths.LoadSettings();
-        var ready = Pc98Launcher.RuntimeReady;
-        RuntimeStatusText.Text = ready ? "运行时：已就绪" : "运行时：缺少 Runtime\\np21w.exe";
-        RuntimeStatusText.Foreground = ready ? OkBrush : MissingBrush;
+        var softwareReady = File.Exists(AppPaths.RuntimeExe);
+        var whpxReady = File.Exists(AppPaths.RuntimeWhpxExe);
+        _whpxAvailable = WhpxSupport.IsAvailable();
+        if (!softwareReady && !whpxReady)
+        {
+            RuntimeStatusText.Text = "运行时：缺少 Runtime\\np21w.exe";
+            RuntimeStatusText.Foreground = MissingBrush;
+        }
+        else
+        {
+            var softText = softwareReady ? "软件模拟 ✓" : "软件模拟 缺失";
+            var whpxText = !whpxReady ? "WHPX 缺失" : (_whpxAvailable ? "WHPX 可用" : "WHPX 不可用");
+            RuntimeStatusText.Text = $"运行时：{softText} · {whpxText}";
+            RuntimeStatusText.Foreground = softwareReady && _whpxAvailable ? OkBrush : WarnBrush;
+        }
         RefreshList();
-        SetStatus(ready
+        SetStatus(softwareReady || whpxReady
             ? $"虚拟机目录：{AppPaths.VmRoot}"
-            : $"未找到模拟器：{AppPaths.RuntimeExe}，请确认 Runtime 目录完整。");
+            : $"未找到模拟器：{AppPaths.RuntimeExe} 或 {AppPaths.RuntimeWhpxExe}，请确认 Runtime 目录完整。");
     }
 
     private string KeyOf(Pc98Vm vm) => Path.GetFullPath(vm.Folder);
@@ -129,6 +143,9 @@ public partial class MainWindow : Window
         SummaryCpu.Text = $"{2.4576 * Math.Clamp(vm.ClockMultiple, 1, 100):0.0#} MHz（×{vm.ClockMultiple}）";
         SummaryMemory.Text = $"{vm.MemoryMb} MB";
         SummarySound.Text = Np21Config.SoundBoardOptions.FirstOrDefault(o => o.Value == NormalizeSound(vm.SoundBoard)).Label ?? "PC-9801-86";
+        SummaryAccel.Text = vm.UsesWhpx
+            ? (_whpxAvailable ? "WHPX" : "WHPX（不可用）")
+            : "软件模拟";
 
         _driveRows.Clear();
         AddDrive("FDD1", vm.Fdd1, showMissing: true);
@@ -349,19 +366,61 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (UsesVhdImage(item.Vm) && !File.Exists(Path.Combine(AppPaths.RuntimeDir, "NVL.DLL")))
+        var useWhpx = item.Vm.UsesWhpx;
+        if (useWhpx)
+        {
+            if (!File.Exists(AppPaths.RuntimeWhpxExe))
+            {
+                MessageBox.Show(this,
+                    "未找到 64 位 WHPX 模拟器运行时：\n" + AppPaths.RuntimeWhpxExe + "\n\n" +
+                    "请补全 Runtime\\x64\\np21w.exe 与 Runtime\\x64\\NVL.DLL，或在虚拟机的“编辑配置”中改用软件模拟。",
+                    AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                SetStatus("缺少 Runtime\\x64\\np21w.exe，无法使用 WHPX 加速。");
+                return;
+            }
+            if (!_whpxAvailable)
+            {
+                MessageBox.Show(this,
+                    "当前系统未检测到可用的 Windows Hypervisor Platform（WHPX）。\n\n" +
+                    "本次将改用 32 位软件模拟启动。\n\n" +
+                    "如需启用 WHPX，请确认：\n" +
+                    "• 在 BIOS/UEFI 中开启 CPU 虚拟化（VT-x / AMD-V）；\n" +
+                    "• 在“启用或关闭 Windows 功能”中启用“Windows 虚拟机平台”；\n" +
+                    "• 系统为 Windows 10（1803 或更高版本）/ Windows 11。",
+                    AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+                useWhpx = false;
+            }
+        }
+
+        var exePath = Pc98Launcher.GetRuntimeExe(useWhpx);
+        if (!File.Exists(exePath))
         {
             MessageBox.Show(this,
-                "虚拟机挂载了 VHD/VHDX 磁盘，但 Runtime 目录中缺少 NVL.DLL。\n\n" +
-                "动态 VHD 与 VHDX 映像需要 Runtime\\NVL.DLL（32 位）才能打开，请确认 Runtime 目录完整。",
+                "未找到模拟器运行时：\n" + exePath + "\n\n请确认 Runtime 目录完整。",
                 AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
-            SetStatus("缺少 Runtime\\NVL.DLL，无法打开动态 VHD/VHDX 映像。");
+            SetStatus("缺少模拟器运行时：" + exePath);
             return;
+        }
+
+        if (UsesVhdImage(item.Vm))
+        {
+            var nvlPath = Path.Combine(useWhpx ? AppPaths.RuntimeX64Dir : AppPaths.RuntimeDir, "NVL.DLL");
+            if (!File.Exists(nvlPath))
+            {
+                MessageBox.Show(this,
+                    "虚拟机挂载了 VHD/VHDX 磁盘，但缺少对应的 NVL.DLL：\n" + nvlPath + "\n\n" +
+                    (useWhpx
+                        ? "WHPX 加速（64 位）需要 Runtime\\x64\\NVL.DLL（64 位）才能打开动态 VHD/VHDX 映像。"
+                        : "软件模拟（32 位）需要 Runtime\\NVL.DLL（32 位）才能打开动态 VHD/VHDX 映像。"),
+                    AppPaths.ManagerTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                SetStatus("缺少 NVL.DLL，无法打开动态 VHD/VHDX 映像：" + nvlPath);
+                return;
+            }
         }
 
         try
         {
-            var process = Pc98Launcher.Start(item.Vm);
+            var process = Pc98Launcher.Start(item.Vm, useWhpx);
             var running = new RunningVm { Vm = item.Vm, Process = process };
             _running[key] = running;
 
@@ -390,7 +449,7 @@ public partial class MainWindow : Window
             {
                 item.SetRunning(true);
                 UpdateDetail();
-                SetStatus($"正在运行虚拟机“{item.Vm.Name}” · 配置：{item.Vm.GetConfigPath()}");
+                SetStatus($"正在运行虚拟机“{item.Vm.Name}” · {(useWhpx ? "WHPX 硬件加速" : "软件模拟")} · 配置：{item.Vm.GetConfigPath()}");
             }
         }
         catch (Exception ex)
