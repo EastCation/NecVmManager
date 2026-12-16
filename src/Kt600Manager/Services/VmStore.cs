@@ -51,7 +51,7 @@ public static class VmStore
             vm.Hdd1 = PathUtil.Resolve(vm.Folder, vm.Hdd1);
             vm.Hdd2 = PathUtil.Resolve(vm.Folder, vm.Hdd2);
             vm.Cdrom = PathUtil.Resolve(vm.Folder, vm.Cdrom);
-            vm.Sii3114Rom = PathUtil.Resolve(vm.Folder, vm.Sii3114Rom);
+            vm.Sii3114Rom = RuntimeRom.ResolveStored(vm.Folder, vm.Sii3114Rom);
             vm.EnsureSataSlots();
             vm.EnsureVtSataSlots();
             foreach (var sata in vm.SataDisks)
@@ -120,7 +120,7 @@ public static class VmStore
         stored.Hdd1 = PathUtil.ToStorage(vm.Folder, vm.Hdd1);
         stored.Hdd2 = PathUtil.ToStorage(vm.Folder, vm.Hdd2);
         stored.Cdrom = PathUtil.ToStorage(vm.Folder, vm.Cdrom);
-        stored.Sii3114Rom = PathUtil.ToStorage(vm.Folder, vm.Sii3114Rom);
+        stored.Sii3114Rom = RuntimeRom.ToStored(vm.Folder, vm.Sii3114Rom);
         foreach (var sata in stored.SataDisks)
         {
             sata.Path = PathUtil.ToStorage(vm.Folder, sata.Path);

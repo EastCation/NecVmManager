@@ -181,7 +181,7 @@
                     <StackPanel>
                         <TextBlock Text="扩展外设（MPU-401 / SATA）" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,4"/>
                         <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,12"
-                                   Text="MPU-401 为 ISA 接口 MIDI 设备（0x330 / IRQ5），输出到宿主 WinMM MIDI 设备；VT8237 南桥内置 VT6420 双口 SATA（sata.0 / sata.1）；SiI3114 为额外四口 SATA 控制器（sata2.0 ~ sata2.3），可指定自备启动 ROM（如 b5500.bin），填写 SiI3114 硬盘或 ROM 时会自动启用控制器。"/>
+                                   Text="MPU-401 为 ISA 接口 MIDI 设备（0x330 / IRQ5），输出到宿主 WinMM MIDI 设备；VT8237 南桥内置 VT6420 双口 SATA（sata.0 / sata.1）；SiI3114 为额外四口 SATA 控制器（sata2.0 ~ sata2.3），可指定自备启动 ROM（如 b5500.bin），提供的外部 ROM 会自动复制到 Runtime 作为全局 ROM 使用，填写 SiI3114 硬盘或 ROM 时会自动启用控制器。"/>
 
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
@@ -254,7 +254,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="SiI3114 控制器" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
                             <CheckBox Grid.Column="1" x:Name="Sii3114EnabledBox" Content="启用 Silicon Image SiI3114（-device sii3114,id=sata2）" VerticalAlignment="Center"/>
-                            <Button Grid.Column="2" Content="浏览 ROM" Style="{StaticResource SmallButton}" Margin="8,0,6,0" Click="BrowseSiiRom_Click" ToolTip="选择自备的 SiI3114 启动 ROM（例如 b5500.bin）"/>
+                            <Button Grid.Column="2" Content="浏览 ROM" Style="{StaticResource SmallButton}" Margin="8,0,6,0" Click="BrowseSiiRom_Click" ToolTip="选择外部 ROM 文件，会复制到 Runtime 目录作为全局 ROM 使用（例如 b5500.bin）"/>
                             <Button Grid.Column="3" Content="清除" Style="{StaticResource SmallButton}" Click="ClearSiiRom_Click"/>
                         </Grid>
 
@@ -278,7 +278,7 @@
 
                             <TextBlock Grid.Row="1" Grid.Column="0" Text="SiI3114 硬盘映像" Style="{StaticResource FieldLabel}" Margin="0,0,8,10"/>
                             <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="6" Style="{StaticResource HintText}"
-                                       Text="每个端口对应一个 sata2.N 设备；可选择 qcow2 / VPC(VHD) / raw 映像，或点击“新建”创建。" Margin="0,0,0,10"/>
+                                       Text="选择外部 ROM 时会自动复制到 Runtime 目录，并在配置中保存为文件名（如 b5500.bin），所有虚拟机共用；也可直接填写 Runtime 中已有的 ROM 文件名。每个端口对应一个 sata2.N 设备；可选择 qcow2 / VPC(VHD) / raw 映像，或点击“新建”创建。" Margin="0,0,0,10"/>
                         </Grid>
 
                         <Grid>

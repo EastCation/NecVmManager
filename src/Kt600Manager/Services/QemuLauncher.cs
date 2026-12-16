@@ -197,7 +197,11 @@ public static class QemuLauncher
                 var fullRom = ResolveSii3114Rom(vm, rom);
                 if (File.Exists(fullRom))
                 {
-                    romArg = ",romfile=" + Quote(alias.Map(fullRom));
+                    // Runtime 中的全局 ROM 使用相对文件名（工作目录为 Runtime），避免应用目录含非 ASCII 字符
+                    var romFileArg = RuntimeRom.IsInRuntime(fullRom) && QemuAlias.IsAscii(Path.GetFileName(fullRom))
+                        ? Path.GetFileName(fullRom)
+                        : alias.Map(fullRom);
+                    romArg = ",romfile=" + Quote(romFileArg);
                 }
             }
             Add($"-device sii3114,id=sata2{romArg}");
@@ -326,25 +330,21 @@ public static class QemuLauncher
         {
             return "";
         }
+        var existing = RuntimeRom.ResolveExisting(vm.Folder, value);
+        if (existing != null)
+        {
+            return existing;
+        }
+        // 文件不存在时返回预期路径，便于错误提示
         try
         {
-            var full = Path.IsPathRooted(value)
+            if (!RuntimeRom.HasDirectoryPart(value))
+            {
+                return RuntimeRom.PathOf(value);
+            }
+            return Path.IsPathRooted(value)
                 ? Path.GetFullPath(value)
                 : Path.GetFullPath(Path.Combine(vm.Folder, value));
-            if (File.Exists(full))
-            {
-                return full;
-            }
-            // 允许直接填写 Runtime 目录下的 ROM 文件名
-            if (!Path.IsPathRooted(value))
-            {
-                var inRuntime = Path.Combine(AppPaths.RuntimeDir, value);
-                if (File.Exists(inRuntime))
-                {
-                    return Path.GetFullPath(inRuntime);
-                }
-            }
-            return full;
         }
         catch
         {
@@ -428,7 +428,17 @@ public static class QemuLauncher
             var rom = (vm.Sii3114Rom ?? "").Trim().Trim('"');
             if (!string.IsNullOrEmpty(rom))
             {
-                var romPath = ResolveSii3114Rom(vm, rom);
+                string fileName;
+                try
+                {
+                    fileName = RuntimeRom.Install(vm.Folder, rom);
+                }
+                catch (Exception ex)
+                {
+                    throw new FileNotFoundException("SiI3114 启动 ROM 不存在或无法复制到 Runtime：" + ex.Message, ex);
+                }
+                vm.Sii3114Rom = fileName;
+                var romPath = RuntimeRom.PathOf(fileName);
                 if (!File.Exists(romPath))
                 {
                     throw new FileNotFoundException("SiI3114 启动 ROM 不存在：" + romPath);

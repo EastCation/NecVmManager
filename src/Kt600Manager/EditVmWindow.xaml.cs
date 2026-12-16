@@ -228,8 +228,35 @@ public partial class EditVmWindow : Window
         }
         if (dialog.ShowDialog(this) == true)
         {
-            Sii3114RomBox.Text = dialog.FileName;
+            if (!TryInstallSiiRom(dialog.FileName, out var fileName))
+            {
+                return;
+            }
+            Sii3114RomBox.Text = fileName;
             Sii3114EnabledBox.IsChecked = true;
+            FooterHint.Text = $"已将 {fileName} 复制到 Runtime 作为全局 ROM。";
+        }
+    }
+
+    private bool TryInstallSiiRom(string value, out string installedFileName)
+    {
+        installedFileName = "";
+        var text = (value ?? "").Trim().Trim('"');
+        if (string.IsNullOrEmpty(text))
+        {
+            return true;
+        }
+        try
+        {
+            installedFileName = RuntimeRom.Install(_vm.Folder, text);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                "无法使用指定的 SiI3114 启动 ROM（会复制到 Runtime 作为全局 ROM）：\n" + ex.Message,
+                Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
         }
     }
 
@@ -361,7 +388,13 @@ public partial class EditVmWindow : Window
 
         _vm.Mpu401Enabled = Mpu401EnabledBox.IsChecked == true;
         _vm.Mpu401Output = mpuOutput;
-        _vm.Sii3114Rom = (Sii3114RomBox.Text ?? "").Trim().Trim('"');
+        var romText = (Sii3114RomBox.Text ?? "").Trim().Trim('"');
+        if (!TryInstallSiiRom(romText, out var installedRom))
+        {
+            Sii3114RomBox.Focus();
+            return;
+        }
+        _vm.Sii3114Rom = installedRom;
 
         _vm.UsbEnabled = UsbEnabledBox.IsChecked == true;
         _vm.UsbTablet = UsbTabletBox.IsChecked == true;

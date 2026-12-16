@@ -57,7 +57,7 @@ NP21W 未在 `Runtime` 中找到 `bios.rom` 时会使用内置 BIOS；如需自�
 - ACPI 电池：`-device battery,charge=N,charging=on|off`，运行时可通过本机 HMP 监控口实时执行 `change battery on|off|0-100`，主界面会显示最新电量与充电状态。
 - Hayes 调制解调器：`-device hayes-modem,attach=COM1~COM4`（内置 PPP / Slirp）。
 - Roland MPU-401 MIDI 接口：`-device mpu401,output=N`（ISA 0x330 / IRQ5，输出到宿主 WinMM MIDI 设备，默认编号 0）。
-- Silicon Image SiI3114 四口 SATA 控制器（额外扩展，独立于 VT8237 内置 SATA）：`-device sii3114,id=sata2[,romfile=...]`，端口 `sata2.0` ~ `sata2.3` 各可挂载一块 SATA 硬盘（qcow2 / VPC / raw），支持指定自备启动 ROM（例如 `b5500.bin`）。
+- Silicon Image SiI3114 四口 SATA 控制器（额外扩展，独立于 VT8237 内置 SATA）：`-device sii3114,id=sata2[,romfile=...]`，端口 `sata2.0` ~ `sata2.3` 各可挂载一块 SATA 硬盘（qcow2 / VPC / raw），支持指定自备启动 ROM（例如 `b5500.bin`）。选择或填写外部 ROM 文件时会自动复制到 `Runtime\` 目录作为全局 ROM 使用，配置中只保存文件名，所有虚拟机共用。
 - 额外高级参数可追加到 QEMU 命令行末尾。
 - QEMU 标准输出/错误重定向到虚拟机目录下的 `qemu.log`，启动失败时可从主界面查看日志末尾；停止时优先通过监控口发送 `quit` 优雅退出，超时后强制结束进程。
 
